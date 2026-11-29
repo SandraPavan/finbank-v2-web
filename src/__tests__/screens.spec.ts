@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { flushPromises } from '@vue/test-utils';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACCOUNT, type Answer, opened, problem, sessionBody, start } from './support';
+import { ACCOUNT, type Answer, opened, problem, sessionBody, start, workspaceBody } from './support';
 
 const ANON = { 'GET /auth/me': problem(401, 'AUTH_SESSION_REQUIRED') };
 const CUSTOMER = { 'GET /auth/me': { body: sessionBody('CUSTOMER') }, ...ACCOUNT };
@@ -13,7 +13,7 @@ const LIST = 'GET /facilitator/workspaces?offset=0';
 const W = { workspaceId: 'w1', alias: 'turma-a' };
 const C = { customerId: 'c1', email: 'ana@example.test', status: 'ACTIVE' };
 const customers = (items: unknown[] = [C], nextOffset: number | null = null): Record<string, Answer> => ({
-  ...FACILITATOR, 'GET /facilitator/workspaces/w1': { body: W }, 'GET /facilitator/workspaces/w1/customers?offset=0': { body: { items, nextOffset } },
+  ...FACILITATOR, 'GET /facilitator/workspaces/w1': { body: workspaceBody() }, 'GET /facilitator/workspaces/w1/customers?offset=0': { body: { items, nextOffset } },
 });
 const RESET = 'POST /facilitator/workspaces/w1/customers/c1/password-reset';
 const ISSUED = { body: { customerId: 'c1', temporaryCredential: 'AAAA-BBBB-CCCC-DDDD-EEEE', expiresAt: '2026-11-25T12:00:00.000Z' } };
@@ -333,7 +333,7 @@ describe('facilitador', () => {
 
   it('mudar de workspace troca todos os dados', async () => {
     const s = await start('/facilitador/workspaces/w1', {
-      ...customers(), 'GET /facilitator/workspaces/w2': { body: { workspaceId: 'w2', alias: 'turma-b' } },
+      ...customers(), 'GET /facilitator/workspaces/w2': { body: workspaceBody({ workspaceId: 'w2', alias: 'turma-b' }) },
       'GET /facilitator/workspaces/w2/customers?offset=0': { body: { items: [], nextOffset: null } },
     });
     await s.router.push('/facilitador/workspaces/w2');

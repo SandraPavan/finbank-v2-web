@@ -24,6 +24,10 @@ const MESSAGES: Readonly<Record<string, string>> = {
   ENROLLMENT_CODE_REQUIRED: TEXTS.enrollmentRequired,
   ENROLLMENT_CODE_INVALID: TEXTS.enrollmentInvalid,
   ONBOARDING_UNDERAGE: TEXTS.underage,
+  ONBOARDING_POLICY_CONFLICT: TEXTS.configConflict,
+  CLOCK_CONFLICT: TEXTS.configConflict,
+  CLOCK_DATE_INVALID: TEXTS.dateRange,
+  ONBOARDING_ALREADY_DECIDED: TEXTS.alreadyDecided,
   [UNAVAILABLE]: TEXTS.unavailable,
 };
 
@@ -47,10 +51,10 @@ export function problemOf(error: unknown, overrides: Readonly<Record<string, str
  * Trata o que muda a tela (sessão perdida, troca obrigatória, contexto alterado) e devolve o que
  * resta mostrar, ou null se a navegação já resolveu.
  */
-export function useProblemHandler(): (error: unknown) => Promise<Problem | null> {
+export function useProblemHandler(): (error: unknown, overrides?: Readonly<Record<string, string>>) => Promise<Problem | null> {
   const session = useSession();
   const router = useRouter();
-  return async (error) => {
+  return async (error, overrides = {}) => {
     if (error instanceof ApiError) {
       if (isSessionError(error)) {
         const login = session.state.profile === 'FACILITATOR' ? 'facilitator-login' : 'home';
@@ -68,6 +72,6 @@ export function useProblemHandler(): (error: unknown) => Promise<Problem | null>
         await session.reload().catch(() => undefined);
       }
     }
-    return problemOf(error);
+    return problemOf(error, overrides);
   };
 }

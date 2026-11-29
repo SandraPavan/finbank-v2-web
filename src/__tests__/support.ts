@@ -42,6 +42,11 @@ export const ACCOUNT = {
   'GET /accounts/me/statement': { body: { accountId: 'a1', items: [], nextCursor: null } },
 };
 
+/** Turma como o GET do facilitador devolve. */
+export function workspaceBody(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { workspaceId: 'w1', alias: 'turma-a', modality: 'ISOLATED', status: 'ACTIVE', enrollment: { active: false, revision: 0, required: false }, ...extra };
+}
+
 export const opened = (profile: 'CUSTOMER' | 'FACILITATOR', extra: Record<string, unknown> = {}) =>
   ({ body: sessionBody(profile, { csrfToken: OTHER_TOKEN, ...extra }) }) satisfies Answer;
 

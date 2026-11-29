@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Api } from '../src/api/api';
 import { ApiError, Http } from '../src/api/http';
 
-const { regex, string, integer, eachLike, like } = MatchersV3;
+const { regex, string, integer, eachLike, like, boolean } = MatchersV3;
 
 const SECRET = 'S'.repeat(43);
 const TOKEN = 'T'.repeat(43);
@@ -50,11 +50,11 @@ type Headers = Record<string, string | ReturnType<typeof regex>>;
 interface Case {
   readonly name: string;
   readonly state: string;
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly path: string;
   readonly query?: Record<string, string>;
   readonly headers?: Headers;
-  readonly body?: Record<string, string>;
+  readonly body?: Record<string, string | number>;
   readonly response: { status: number; headers?: Headers; body?: unknown };
   /** Cookie que o navegador enviaria. */
   readonly cookie?: string;
@@ -106,6 +106,32 @@ const apply = (body: Record<string, string>): Case['run'] => (api) =>
 const submit = (name: string, state: string, body: Record<string, string>, response: Case['response'], rest: Partial<Case>): Case =>
   preauthWrite(name, state, ONBOARDING, body, response, apply(body), rest);
 const askStatus = (credential: string): Case['run'] => (api) => api.onboardingStatus(REQUEST, credential);
+
+// Turma e solicitações (facilitador). Cada escrita com revisão usa uma turma própria, criada pelo estado na revisão 0.
+const WS_POLICY = '9a000000-0000-4000-8000-000000000001';
+const WS_POLICY_CONFLICT = '9a000000-0000-4000-8000-000000000002';
+const WS_ARCHIVED = '9a000000-0000-4000-8000-000000000003';
+const WS_CLOCK = '9a000000-0000-4000-8000-000000000004';
+const WS_CLOCK_CONFLICT = '9a000000-0000-4000-8000-000000000005';
+const WS_ALL = '9a000000-0000-4000-8000-000000000006';
+const R_LISTED = '9b000000-0000-4000-8000-000000000001';
+const R_APPROVE = '9b000000-0000-4000-8000-000000000002';
+const R_REJECT = '9b000000-0000-4000-8000-000000000003';
+const R_DECIDED = '9b000000-0000-4000-8000-000000000004';
+const R_TAKEN = '9b000000-0000-4000-8000-000000000005';
+const ws = (id: string) => `${LIST}/${id}`;
+const versioned = (name: string, state: string, path: string, body: Record<string, string | number>, response: Case['response'], run: Case['run'], rest: Partial<Case>): Case => ({
+  name, state, method: 'PATCH', path, headers: { ...jsonRequest, ...sessionCookie, ...csrf }, body, response, cookie: SESSION, run, ...rest,
+});
+const policyBody = (id: string) => ({ workspaceId: id, mode: regex('^(AUTOMATIC|MANUAL)$', 'MANUAL'), revision: integer(1) });
+const clockBody = (id: string, date: string) => ({ workspaceId: id, date: regex('^[0-9]{4}-[0-9]{2}-[0-9]{2}$', date), revision: integer(1), timeZone: 'America/Sao_Paulo' });
+const enrollmentBody = { workspaceId: WORKSPACE, active: boolean(true), revision: integer(1), required: boolean(false) };
+const requestItem = {
+  requestId: regex(`^${UUID}$`, R_LISTED), status: regex('^(PENDING|APPROVED|REJECTED)$', 'PENDING'), name: string('Pessoa Listada'), email: string('listada@contrato.test'),
+  businessDate: regex('^[0-9]{4}-[0-9]{2}-[0-9]{2}$', '2026-11-29'), createdAt: regex(ISO, '2026-11-29T12:00:00.000Z'), decidedAt: like(null),
+};
+const decide = (name: string, state: string, requestId: string, decision: 'approve' | 'reject', response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, state, `${ws(WORKSPACE)}/onboarding-requests/${requestId}/${decision}`, response, (api) => api.decideOnboarding(WORKSPACE, requestId, decision), rest);
 
 // Conta e extrato do cliente.
 const ACCOUNT = `${A}/accounts/me`;
@@ -159,7 +185,10 @@ const CASES: Case[] = [
   read('workspaces com mais páginas', 'sessão de facilitador com muitos workspaces', LIST, ok({ items: eachLike({ workspaceId: regex(`^${UUID}$`, WORKSPACE), alias: like(null) }, 20), nextOffset: integer(20) }), (api) => api.workspaces(0), { query: { offset: '0' }, expected: { next: 20 } }),
   read('workspaces por cliente', 'sessão de cliente', LIST, problem(403, 'ACCESS_DENIED'), (api) => api.workspaces(0), { query: { offset: '0' }, error: { code: 'ACCESS_DENIED' } }),
   read('workspaces em sessão restrita', 'sessão restrita de facilitador', LIST, problem(403, 'PASSWORD_CHANGE_REQUIRED'), (api) => api.workspaces(0), { query: { offset: '0' }, error: { code: 'PASSWORD_CHANGE_REQUIRED' } }),
-  read('workspace', 'sessão de facilitador', `${LIST}/${WORKSPACE}`, ok({ workspaceId: WORKSPACE, alias: string('turma-contrato') }), (api) => api.workspace(WORKSPACE), { expected: { workspaceId: WORKSPACE, alias: 'turma-contrato' } }),
+  read('workspace', 'sessão de facilitador', `${LIST}/${WORKSPACE}`, ok({
+    workspaceId: WORKSPACE, alias: string('turma-contrato'), modality: regex('^(SHARED|ISOLATED)$', 'ISOLATED'), status: regex('^(ACTIVE|ARCHIVED)$', 'ACTIVE'),
+    enrollment: { active: boolean(false), revision: integer(0), required: boolean(false) },
+  }), (api) => api.workspace(WORKSPACE), { expected: { workspaceId: WORKSPACE, alias: 'turma-contrato', modality: 'ISOLATED', status: 'ACTIVE', enrollment: { active: false, required: false } } }),
   read('workspace sem vínculo', 'sessão de facilitador sem vínculo', `${LIST}/${WORKSPACE}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.workspace(WORKSPACE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 
   read('clientes', 'sessão de facilitador', customerPath, ok({ items: eachLike({ customerId: regex(`^${UUID}$`, CUSTOMER), email: string('cliente@contrato.test'), status: regex('^(ACTIVE|DISABLED)$', 'ACTIVE') }), nextOffset: null }), (api) => api.customers(WORKSPACE, 0), { query: { offset: '0' }, expected: { items: [{ customerId: CUSTOMER, email: 'cliente@contrato.test', status: 'ACTIVE' }] } }),
@@ -188,6 +217,22 @@ const CASES: Case[] = [
   read('cliente sem conta', 'sessão de cliente sem conta', ACCOUNT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownAccount(), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('extrato', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(STATEMENT_CURSOR)), (api) => api.ownStatement(''), { expected: { next: STATEMENT_CURSOR } }),
   read('extrato, página seguinte', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(NEXT_CURSOR)), (api) => api.ownStatement(STATEMENT_CURSOR), { query: { cursor: STATEMENT_CURSOR }, expected: { next: NEXT_CURSOR } }),
+  read('política de aprovação', 'sessão de facilitador', `${ws(WORKSPACE)}/onboarding-policy`, ok({ workspaceId: WORKSPACE, mode: regex('^(AUTOMATIC|MANUAL)$', 'AUTOMATIC'), revision: integer(0) }), (api) => api.onboardingPolicy(WORKSPACE), { expected: { mode: 'AUTOMATIC', revision: 0 } }),
+  versioned('alterar política', 'sessão de facilitador com turma na revisão inicial', `${ws(WS_POLICY)}/onboarding-policy`, { baseRevision: 0, mode: 'MANUAL' }, ok(policyBody(WS_POLICY)), (api) => api.changeOnboardingPolicy(WS_POLICY, 0, 'MANUAL'), { expected: { mode: 'MANUAL', revision: 1 } }),
+  versioned('alterar política com revisão antiga', 'sessão de facilitador com política já alterada', `${ws(WS_POLICY_CONFLICT)}/onboarding-policy`, { baseRevision: 0, mode: 'MANUAL' }, problem(409, 'ONBOARDING_POLICY_CONFLICT'), (api) => api.changeOnboardingPolicy(WS_POLICY_CONFLICT, 0, 'MANUAL'), { error: { code: 'ONBOARDING_POLICY_CONFLICT' } }),
+  versioned('alterar política de turma arquivada', 'sessão de facilitador com turma arquivada', `${ws(WS_ARCHIVED)}/onboarding-policy`, { baseRevision: 0, mode: 'MANUAL' }, problem(409, 'WORKSPACE_ARCHIVED'), (api) => api.changeOnboardingPolicy(WS_ARCHIVED, 0, 'MANUAL'), { error: { code: 'WORKSPACE_ARCHIVED' } }),
+  write('gerar código de inscrição', 'sessão de facilitador', `${ws(WORKSPACE)}/enrollment-code`, ok({ ...enrollmentBody, code: regex('^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$', 'ABCD-EFGH-JKMN') }), (api) => api.issueEnrollmentCode(WORKSPACE), { expected: { code: 'ABCD-EFGH-JKMN', enrollment: { active: true, required: false } } }),
+  { ...write('revogar código de inscrição', 'sessão de facilitador com código de inscrição', `${ws(WORKSPACE)}/enrollment-code`, ok({ ...enrollmentBody, active: boolean(false), revision: integer(2) }), (api) => api.revokeEnrollmentCode(WORKSPACE), { expected: { active: false, required: false } }), method: 'DELETE' },
+  read('relógio', 'sessão de facilitador', `${ws(WORKSPACE)}/clock`, ok({ ...clockBody(WORKSPACE, '2026-11-29'), revision: integer(0) }), (api) => api.clock(WORKSPACE), { expected: { date: '2026-11-29', revision: 0 } }),
+  versioned('alterar relógio', 'sessão de facilitador com turma na revisão inicial', `${ws(WS_CLOCK)}/clock`, { baseRevision: 0, date: '2030-06-15' }, ok(clockBody(WS_CLOCK, '2030-06-15')), (api) => api.changeClock(WS_CLOCK, 0, '2030-06-15'), { expected: { date: '2030-06-15', revision: 1 } }),
+  versioned('alterar relógio fora da faixa', 'sessão de facilitador', `${ws(WORKSPACE)}/clock`, { baseRevision: 0, date: '1999-12-31' }, problem(422, 'CLOCK_DATE_INVALID'), (api) => api.changeClock(WORKSPACE, 0, '1999-12-31'), { error: { code: 'CLOCK_DATE_INVALID' } }),
+  versioned('alterar relógio com revisão antiga', 'sessão de facilitador com relógio já alterado', `${ws(WS_CLOCK_CONFLICT)}/clock`, { baseRevision: 0, date: '2030-06-15' }, problem(409, 'CLOCK_CONFLICT'), (api) => api.changeClock(WS_CLOCK_CONFLICT, 0, '2030-06-15'), { error: { code: 'CLOCK_CONFLICT' } }),
+  read('solicitações pendentes', 'sessão de facilitador com solicitação pendente', `${ws(WORKSPACE)}/onboarding-requests`, ok({ items: eachLike(requestItem), nextOffset: null }), (api) => api.onboardingRequests(WORKSPACE, 'PENDING', 0), { query: { status: 'PENDING', offset: '0' }, expected: { items: [{ requestId: R_LISTED, status: 'PENDING', name: 'Pessoa Listada', decidedAt: null }], next: null } }),
+  read('todas as solicitações', 'sessão de facilitador com turma de uma solicitação', `${ws(WS_ALL)}/onboarding-requests`, ok({ items: eachLike(requestItem), nextOffset: null }), (api) => api.onboardingRequests(WS_ALL, null, 0), { query: { offset: '0' }, expected: { next: null } }),
+  decide('aprovar solicitação', 'sessão de facilitador com solicitação pendente', R_APPROVE, 'approve', ok({ workspaceId: WORKSPACE, requestId: R_APPROVE, status: 'APPROVED' }), { expected: 'APPROVED' }),
+  decide('rejeitar solicitação', 'sessão de facilitador com solicitação pendente', R_REJECT, 'reject', ok({ workspaceId: WORKSPACE, requestId: R_REJECT, status: 'REJECTED' }), { expected: 'REJECTED' }),
+  decide('aprovar solicitação já decidida', 'sessão de facilitador com solicitação já decidida', R_DECIDED, 'approve', problem(409, 'ONBOARDING_ALREADY_DECIDED'), { error: { code: 'ONBOARDING_ALREADY_DECIDED' } }),
+  decide('aprovar com e-mail já usado', 'sessão de facilitador com solicitação de e-mail já usado', R_TAKEN, 'approve', problem(409, 'ONBOARDING_DUPLICATE'), { error: { code: 'ONBOARDING_DUPLICATE' } }),
   read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 ];
 

@@ -17,7 +17,7 @@ const signedIn = (profile: string, extra: object = {}) => api('GET', '/auth/me',
 
 function workspaceA(): void {
   api('GET', '/facilitator/workspaces?offset=0', { body: { items: [{ workspaceId: 'w1', alias: 'turma-a' }], nextOffset: null } });
-  api('GET', '/facilitator/workspaces/w1', { body: { workspaceId: 'w1', alias: 'turma-a' } });
+  api('GET', '/facilitator/workspaces/w1', { body: { workspaceId: 'w1', alias: 'turma-a', modality: 'ISOLATED', status: 'ACTIVE', enrollment: { active: false, revision: 0, required: false } } });
   api('GET', '/facilitator/workspaces/w1/customers?offset=0', {
     body: { items: [{ customerId: 'c1', email: 'ana@example.test', status: 'ACTIVE' }, { customerId: 'c2', email: 'bia@example.test', status: 'DISABLED' }], nextOffset: null },
   });

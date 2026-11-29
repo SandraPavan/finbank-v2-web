@@ -23,6 +23,9 @@ const SAFE_FIELD = /^[a-zA-Z]{1,40}$/;
 const GATEWAY = new Set([502, 503, 504]);
 
 export type Parser<T> = (value: unknown) => T;
+/** Corpo JSON das escritas: só texto e inteiros (revisões); nunca dinheiro como número. */
+export type Body = Readonly<Record<string, string | number>>;
+type WriteMethod = 'POST' | 'PATCH' | 'DELETE';
 
 export interface HttpOptions {
   readonly baseUrl?: string;
@@ -47,12 +50,25 @@ export class Http {
     return this.call('GET', path, undefined, parse);
   }
 
-  async post<T>(path: string, body: Record<string, string> | undefined, parse: Parser<T>): Promise<T> {
+  post<T>(path: string, body: Body | undefined, parse: Parser<T>): Promise<T> {
+    return this.write('POST', path, body, parse);
+  }
+
+  patch<T>(path: string, body: Body, parse: Parser<T>): Promise<T> {
+    return this.write('PATCH', path, body, parse);
+  }
+
+  delete<T>(path: string, parse: Parser<T>): Promise<T> {
+    return this.write('DELETE', path, undefined, parse);
+  }
+
+  /** Escrita com o token do contexto; recusa CSRF renova o token, mas nada é reenviado. */
+  private async write<T>(method: WriteMethod, path: string, body: Body | undefined, parse: Parser<T>): Promise<T> {
     if (this.token === null) {
       await this.renewToken();
     }
     try {
-      return await this.call('POST', path, body, parse);
+      return await this.call(method, path, body, parse);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'CSRF_VALIDATION_FAILED') {
         this.token = null;
@@ -70,12 +86,12 @@ export class Http {
     await this.call('GET', '/auth/csrf', undefined, (value) => text(record(value)['csrfToken']));
   }
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body: Record<string, string> | undefined, parse: Parser<T>): Promise<T> {
+  private async call<T>(method: 'GET' | WriteMethod, path: string, body: Body | undefined, parse: Parser<T>): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
-    if (method === 'POST' && this.token !== null) {
+    if (method !== 'GET' && this.token !== null) {
       headers['X-CSRF-Token'] = this.token;
     }
     let response: Response;

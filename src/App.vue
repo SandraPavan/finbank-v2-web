@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick } from 'vue';
-import { useRouter } from 'vue-router';
+import { type RouteLocationNormalizedLoaded, useRouter } from 'vue-router';
 import AppHeader from './components/AppHeader.vue';
 import MessageView from './views/MessageView.vue';
 import { useSession } from './session/session';
@@ -16,6 +16,15 @@ router.afterEach(async (to, from) => {
     document.querySelector<HTMLElement>('main h1')?.focus();
   }
 });
+
+/**
+ * Mesma instância enquanto o registro de topo e os parâmetros não mudam: as páginas de uma turma
+ * trocam só a filha, e o layout (com o menu) não é remontado. Outra turma ou outra rota remonta.
+ */
+function viewKey(route: RouteLocationNormalizedLoaded): string {
+  const top = route.matched[0];
+  return top === undefined ? route.path : `${top.path}|${JSON.stringify(route.params)}`;
+}
 
 async function retry(): Promise<void> {
   try {
@@ -48,7 +57,7 @@ async function retry(): Promise<void> {
           title="Sem acesso"
           :message="TEXTS.forbidden"
         />
-        <component :is="Component" v-else :key="route.path" />
+        <component :is="Component" v-else :key="viewKey(route)" />
       </RouterView>
     </main>
     <footer class="site-footer">

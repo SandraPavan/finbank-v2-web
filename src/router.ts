@@ -10,9 +10,12 @@ import CustomersView from './views/CustomersView.vue';
 import FacilitatorLoginView from './views/FacilitatorLoginView.vue';
 import HomeView from './views/HomeView.vue';
 import MessageView from './views/MessageView.vue';
+import OnboardingRequestsView from './views/OnboardingRequestsView.vue';
 import OnboardingStatusView from './views/OnboardingStatusView.vue';
 import OnboardingView from './views/OnboardingView.vue';
 import RecoveryView from './views/RecoveryView.vue';
+import WorkspaceLayout from './views/WorkspaceLayout.vue';
+import WorkspaceSettingsView from './views/WorkspaceSettingsView.vue';
 import WorkspacesView from './views/WorkspacesView.vue';
 
 declare module 'vue-router' {
@@ -32,8 +35,13 @@ export const ROUTES: RouteRecordRaw[] = [
   { path: '/inicio', name: 'customer-area', component: CustomerAreaView, meta: { title: 'Sua conta', access: 'CUSTOMER' } },
   { path: '/facilitador/workspaces', name: 'workspaces', component: WorkspacesView, meta: { title: 'Workspaces', access: 'FACILITATOR' } },
   {
-    path: '/facilitador/workspaces/:workspaceId', name: 'customers', component: CustomersView, props: true,
-    meta: { title: 'Clientes', access: 'FACILITATOR' },
+    path: '/facilitador/workspaces/:workspaceId', component: WorkspaceLayout, props: true,
+    meta: { title: 'Turma', access: 'FACILITATOR' },
+    children: [
+      { path: '', name: 'customers', component: CustomersView, props: true, meta: { title: 'Clientes' } },
+      { path: 'solicitacoes', name: 'onboarding-requests', component: OnboardingRequestsView, props: true, meta: { title: 'Solicitações' } },
+      { path: 'configuracoes', name: 'workspace-settings', component: WorkspaceSettingsView, props: true, meta: { title: 'Configurações da turma' } },
+    ],
   },
   { path: '/senha', name: 'change-password', component: ChangePasswordView, meta: { title: 'Trocar senha', access: 'ANY' } },
   { path: '/recuperar', name: 'recovery', component: RecoveryView, meta: { title: 'Defina uma nova senha', access: 'RESTRICTED' } },

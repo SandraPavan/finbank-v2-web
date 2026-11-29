@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { nextTick, onUnmounted, ref, shallowRef } from 'vue';
 import type { Customer, IssuedCredential } from '../api/api';
 import ModalDialog from '../components/ModalDialog.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
@@ -13,7 +13,6 @@ const session = useSession();
 const handle = useProblemHandler();
 const { items, more, loaded, problem, busy, loadMore } = usePages((offset) => session.api.customers(props.workspaceId, offset));
 
-const alias = ref<string | null>(null);
 /** Estados alterados nesta tela, por cliente. */
 const changed = ref<Record<string, Customer['status']>>({});
 const pending = shallowRef<{ action: 'disable' | 'reset'; customer: Customer } | null>(null);
@@ -25,14 +24,6 @@ const copied = ref(false);
 const copyButton = ref<HTMLButtonElement | null>(null);
 let alive = true;
 
-onMounted(async () => {
-  try {
-    const found = await session.api.workspace(props.workspaceId);
-    alias.value = found.alias;
-  } catch {
-    // A listagem, feita em paralelo, mostra a falha.
-  }
-});
 onUnmounted(() => {
   alive = false;
   issued.value = null;
@@ -117,7 +108,6 @@ async function copy(): Promise<void> {
 
 <template>
   <h1 tabindex="-1">Clientes</h1>
-  <p v-if="alias !== null" data-testid="alias">Turma: {{ alias }}</p>
   <ProblemMessage :problem="problem" />
   <ProblemMessage :problem="actionProblem" />
   <p v-if="loaded && items.length === 0" data-testid="empty">Nenhum cliente neste workspace.</p>

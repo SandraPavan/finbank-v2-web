@@ -38,6 +38,11 @@ export const TEXTS = {
   onboardingRejected: 'Não aprovada. Procure o facilitador.',
   noAccount: 'Você ainda não tem conta nesta turma.',
   accountBlocked: 'Sua conta está bloqueada: você pode consultar, mas não movimentar. Procure o facilitador.',
+  configConflict: 'Outra sessão alterou esta configuração. Mostramos o valor atual; confira e tente de novo.',
+  dateRange: 'Informe uma data de 01/01/2000 a 31/12/2099.',
+  workspaceArchived: 'Esta turma está arquivada: só consulta.',
+  alreadyDecided: 'Esta solicitação já foi decidida. A lista foi atualizada.',
+  takenOnApproval: 'Já existe cliente com este CPF ou e-mail nesta turma.',
   rateLimited: (seconds: number): string => `Muitas tentativas. Tente novamente em ${seconds} segundos.`,
   unexpected: (correlationId: string | null): string =>
     correlationId === null ? 'Algo deu errado.' : `Algo deu errado. Código para suporte: ${correlationId}`,

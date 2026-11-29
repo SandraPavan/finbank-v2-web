@@ -1,3 +1,4 @@
+import { isBusinessDate } from '../support/business-date';
 import { isMoney } from '../support/money';
 import { type Http, oneOf, record, text } from './http';
 
@@ -14,6 +15,48 @@ export interface SessionInfo {
 export interface Workspace {
   readonly workspaceId: string;
   readonly alias: string | null;
+}
+
+export interface EnrollmentState {
+  /** Há código vigente. */
+  readonly active: boolean;
+  /** Turma compartilhada: o onboarding exige código. */
+  readonly required: boolean;
+}
+
+export interface WorkspaceDetail extends Workspace {
+  readonly modality: 'SHARED' | 'ISOLATED';
+  readonly status: 'ACTIVE' | 'ARCHIVED';
+  readonly enrollment: EnrollmentState;
+}
+
+export type ApprovalMode = 'AUTOMATIC' | 'MANUAL';
+
+export interface OnboardingPolicy {
+  readonly mode: ApprovalMode;
+  readonly revision: number;
+}
+
+export interface SimulationClock {
+  /** `YYYY-MM-DD`, sem fuso. */
+  readonly date: string;
+  readonly revision: number;
+}
+
+export interface IssuedEnrollmentCode {
+  readonly code: string;
+  readonly enrollment: EnrollmentState;
+}
+
+/** Sem CPF, telefone nem credencial: o contrato não os traz. */
+export interface OnboardingRequestSummary {
+  readonly requestId: string;
+  readonly status: OnboardingStatus;
+  readonly name: string;
+  readonly email: string;
+  readonly businessDate: string;
+  readonly createdAt: string;
+  readonly decidedAt: string | null;
 }
 
 export interface Customer {
@@ -97,6 +140,77 @@ function openedSession(value: unknown): SessionInfo {
 function workspace(value: unknown): Workspace {
   const body = record(value);
   return { workspaceId: text(body['workspaceId']), alias: nullableText(body['alias']) };
+}
+
+function revision(value: unknown): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    throw new TypeError('revisão esperada');
+  }
+  return value as number;
+}
+
+function flag(value: unknown): boolean {
+  if (typeof value !== 'boolean') {
+    throw new TypeError('lógico esperado');
+  }
+  return value;
+}
+
+function businessDate(value: unknown): string {
+  const date = text(value);
+  if (!isBusinessDate(date)) {
+    throw new TypeError('data de negócio esperada');
+  }
+  return date;
+}
+
+function enrollmentState(value: unknown): EnrollmentState {
+  const body = record(value);
+  revision(body['revision']);
+  return { active: flag(body['active']), required: flag(body['required']) };
+}
+
+function workspaceDetail(value: unknown): WorkspaceDetail {
+  const body = record(value);
+  return {
+    ...workspace(value),
+    modality: oneOf(body['modality'], ['SHARED', 'ISOLATED']),
+    status: oneOf(body['status'], ['ACTIVE', 'ARCHIVED']),
+    enrollment: enrollmentState(body['enrollment']),
+  };
+}
+
+function policy(value: unknown): OnboardingPolicy {
+  const body = record(value);
+  return { mode: oneOf(body['mode'], ['AUTOMATIC', 'MANUAL']), revision: revision(body['revision']) };
+}
+
+function clock(value: unknown): SimulationClock {
+  const body = record(value);
+  return { date: businessDate(body['date']), revision: revision(body['revision']) };
+}
+
+const ENROLLMENT_CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+
+function issuedCode(value: unknown): IssuedEnrollmentCode {
+  const code = text(record(value)['code']);
+  if (!ENROLLMENT_CODE.test(code)) {
+    throw new TypeError('código esperado');
+  }
+  return { code, enrollment: enrollmentState(value) };
+}
+
+function onboardingRequest(value: unknown): OnboardingRequestSummary {
+  const body = record(value);
+  return {
+    requestId: text(body['requestId']),
+    status: oneOf(body['status'], ['PENDING', 'APPROVED', 'REJECTED']),
+    name: text(body['name']),
+    email: text(body['email']),
+    businessDate: businessDate(body['businessDate']),
+    createdAt: instant(body['createdAt']),
+    decidedAt: body['decidedAt'] === null ? null : instant(body['decidedAt']),
+  };
 }
 
 const STATUS = ['ACTIVE', 'DISABLED'] as const;
@@ -217,8 +331,44 @@ export class Api {
     return this.http.get(`/facilitator/workspaces?offset=${offset}`, page(workspace));
   }
 
-  workspace(workspaceId: string): Promise<Workspace> {
-    return this.http.get(`/facilitator/workspaces/${segment(workspaceId)}`, workspace);
+  workspace(workspaceId: string): Promise<WorkspaceDetail> {
+    return this.http.get(`/facilitator/workspaces/${segment(workspaceId)}`, workspaceDetail);
+  }
+
+  onboardingPolicy(workspaceId: string): Promise<OnboardingPolicy> {
+    return this.http.get(`${workspacePath(workspaceId)}/onboarding-policy`, policy);
+  }
+
+  changeOnboardingPolicy(workspaceId: string, baseRevision: number, mode: ApprovalMode): Promise<OnboardingPolicy> {
+    return this.http.patch(`${workspacePath(workspaceId)}/onboarding-policy`, { baseRevision, mode }, policy);
+  }
+
+  issueEnrollmentCode(workspaceId: string): Promise<IssuedEnrollmentCode> {
+    return this.http.post(`${workspacePath(workspaceId)}/enrollment-code`, undefined, issuedCode);
+  }
+
+  revokeEnrollmentCode(workspaceId: string): Promise<EnrollmentState> {
+    return this.http.delete(`${workspacePath(workspaceId)}/enrollment-code`, enrollmentState);
+  }
+
+  clock(workspaceId: string): Promise<SimulationClock> {
+    return this.http.get(`${workspacePath(workspaceId)}/clock`, clock);
+  }
+
+  changeClock(workspaceId: string, baseRevision: number, date: string): Promise<SimulationClock> {
+    return this.http.patch(`${workspacePath(workspaceId)}/clock`, { baseRevision, date }, clock);
+  }
+
+  /** `status` null lista todas. */
+  onboardingRequests(workspaceId: string, status: OnboardingStatus | null, offset: number): Promise<Page<OnboardingRequestSummary>> {
+    const filter = status === null ? '' : `status=${status}&`;
+    return this.http.get(`${workspacePath(workspaceId)}/onboarding-requests?${filter}offset=${offset}`, page(onboardingRequest));
+  }
+
+  decideOnboarding(workspaceId: string, requestId: string, decision: 'approve' | 'reject'): Promise<OnboardingStatus> {
+    return this.http.post(`${workspacePath(workspaceId)}/onboarding-requests/${segment(requestId)}/${decision}`, undefined, (value) =>
+      oneOf(record(value)['status'], decision === 'approve' ? ['APPROVED'] : ['REJECTED']),
+    );
   }
 
   customers(workspaceId: string, offset: number): Promise<Page<Customer>> {
@@ -269,6 +419,10 @@ export class Api {
 /** Primeira página do extrato: sem cursor. */
 export const FIRST_PAGE = '';
 
+function workspacePath(workspaceId: string): string {
+  return `/facilitator/workspaces/${segment(workspaceId)}`;
+}
+
 function customerPath(workspaceId: string, customerId: string): string {
-  return `/facilitator/workspaces/${segment(workspaceId)}/customers/${segment(customerId)}`;
+  return `${workspacePath(workspaceId)}/customers/${segment(customerId)}`;
 }

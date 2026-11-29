@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Api } from '../api/api';
 import { ApiError, Http } from '../api/http';
-import { type Answer, fakeApi, opened, OTHER_TOKEN, problem, sessionBody, TOKEN } from './support';
+import { type Answer, fakeApi, opened, OTHER_TOKEN, problem, sessionBody, TOKEN, workspaceBody } from './support';
 
 function setup(routes: Record<string, Answer | Answer[]>) {
   const fake = fakeApi(routes);
@@ -51,7 +51,7 @@ describe('token CSRF', () => {
 
 describe('requisições', () => {
   it('usam a própria origem, sem cache nem redirecionamento, e codificam o caminho', async () => {
-    const s = setup({ 'GET /facilitator/workspaces/a%2F..%2Fb': { body: { workspaceId: 'x', alias: null } } });
+    const s = setup({ 'GET /facilitator/workspaces/a%2F..%2Fb': { body: workspaceBody({ workspaceId: 'x', alias: null }) } });
     await s.api.workspace('a/../b');
     const [url, init] = (s.send as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0] ?? [];
     expect(url).toBe('/api/v1/facilitator/workspaces/a%2F..%2Fb');
@@ -191,5 +191,75 @@ describe('conta e extrato', () => {
   ])('extrato fora do contrato nunca vira dado parcial: %j', async (body) => {
     const s = setup({ 'GET /accounts/me/statement': { body } });
     expect((await failure(s.api.ownStatement(''))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+});
+
+const WS = workspaceBody();
+
+describe('turma e solicitações', () => {
+  it('turma traz modalidade, estado e situação da inscrição', async () => {
+    const s = setup({ 'GET /facilitator/workspaces/w1': { body: workspaceBody({ modality: 'SHARED', status: 'ARCHIVED', enrollment: { active: true, revision: 3, required: true } }) } });
+    expect(await s.api.workspace('w1')).toEqual({ workspaceId: 'w1', alias: 'turma-a', modality: 'SHARED', status: 'ARCHIVED', enrollment: { active: true, required: true } });
+  });
+
+  it.each([
+    { ...WS, modality: 'OUTRA' }, { ...WS, status: undefined }, { ...WS, enrollment: { active: 'sim', revision: 0, required: false } },
+    { ...WS, enrollment: { active: true, revision: -1, required: false } },
+  ])('turma fora do contrato: %j', async (body) => {
+    const s = setup({ 'GET /facilitator/workspaces/w1': { body } });
+    expect((await failure(s.api.workspace('w1'))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+
+  it('política: PATCH com a revisão como inteiro e o token', async () => {
+    const s = setup({ 'PATCH /facilitator/workspaces/w1/onboarding-policy': { body: { workspaceId: 'w1', mode: 'MANUAL', revision: 4 } } });
+    expect(await s.api.changeOnboardingPolicy('w1', 3, 'MANUAL')).toEqual({ mode: 'MANUAL', revision: 4 });
+    expect(s.calls.at(-1)).toMatchObject({ method: 'PATCH', body: { baseRevision: 3, mode: 'MANUAL' }, token: TOKEN });
+  });
+
+  it('conflito não é reenviado e renova nada além do necessário', async () => {
+    const s = setup({ 'PATCH /facilitator/workspaces/w1/clock': problem(409, 'CLOCK_CONFLICT') });
+    expect((await failure(s.api.changeClock('w1', 0, '2030-06-15'))).code).toBe('CLOCK_CONFLICT');
+    expect(s.calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
+    expect(s.calls.at(-1)?.body).toEqual({ baseRevision: 0, date: '2030-06-15' });
+  });
+
+  it('código: POST gera e DELETE revoga, os dois com token e sem corpo', async () => {
+    const s = setup({
+      'POST /facilitator/workspaces/w1/enrollment-code': { body: { workspaceId: 'w1', active: true, revision: 1, required: false, code: 'ABCD-EFGH-JKMN' } },
+      'DELETE /facilitator/workspaces/w1/enrollment-code': { body: { workspaceId: 'w1', active: false, revision: 2, required: false } },
+    });
+    expect(await s.api.issueEnrollmentCode('w1')).toEqual({ code: 'ABCD-EFGH-JKMN', enrollment: { active: true, required: false } });
+    expect(await s.api.revokeEnrollmentCode('w1')).toEqual({ active: false, required: false });
+    expect(s.calls.filter((c) => c.method !== 'GET').map((c) => [c.method, c.body, c.token])).toEqual([
+      ['POST', undefined, TOKEN], ['DELETE', undefined, TOKEN],
+    ]);
+  });
+
+  it.each([{ code: 'abcd-efgh-jkmn' }, { code: 'ABCD-EFGH' }, { code: 7 }])('código fora do contrato: %j', async (extra) => {
+    const s = setup({ 'POST /facilitator/workspaces/w1/enrollment-code': { body: { workspaceId: 'w1', active: true, revision: 1, required: false, ...extra } } });
+    expect((await failure(s.api.issueEnrollmentCode('w1'))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+
+  it.each([{ date: '2030-6-1', revision: 0 }, { date: '2030-02-30', revision: 0 }, { date: '2030-06-15', revision: '1' }])('relógio fora do contrato: %j', async (body) => {
+    const s = setup({ 'GET /facilitator/workspaces/w1/clock': { body: { workspaceId: 'w1', timeZone: 'America/Sao_Paulo', ...body } } });
+    expect((await failure(s.api.clock('w1'))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+
+  it('solicitações: filtro só quando há estado; sem CPF nem telefone no resultado', async () => {
+    const item = { requestId: 'r1', status: 'PENDING', name: 'Ana', email: 'a@b.test', businessDate: '2030-06-15', createdAt: '2026-11-29T12:00:00.000Z', decidedAt: null };
+    const s = setup({
+      'GET /facilitator/workspaces/w1/onboarding-requests?status=PENDING&offset=0': { body: { items: [item], nextOffset: null } },
+      'GET /facilitator/workspaces/w1/onboarding-requests?offset=20': { body: { items: [], nextOffset: null } },
+    });
+    expect((await s.api.onboardingRequests('w1', 'PENDING', 0)).items).toEqual([item]);
+    expect((await s.api.onboardingRequests('w1', null, 20)).items).toEqual([]);
+  });
+
+  it('decisão confere o estado devolvido', async () => {
+    const s = setup({
+      'POST /facilitator/workspaces/w1/onboarding-requests/r1/approve': [{ body: { workspaceId: 'w1', requestId: 'r1', status: 'APPROVED' } }, { body: { workspaceId: 'w1', requestId: 'r1', status: 'REJECTED' } }],
+    });
+    expect(await s.api.decideOnboarding('w1', 'r1', 'approve')).toBe('APPROVED');
+    expect((await failure(s.api.decideOnboarding('w1', 'r1', 'approve'))).code).toBe('UNEXPECTED_RESPONSE');
   });
 });
