@@ -19,12 +19,22 @@ const MESSAGES: Readonly<Record<string, string>> = {
   ACCESS_DENIED: TEXTS.forbidden,
   RESOURCE_NOT_FOUND: TEXTS.notFound,
   IDENTITY_STATE_CONFLICT: TEXTS.conflict,
+  VALIDATION_ERROR: TEXTS.invalidFields,
+  WORKSPACE_ARCHIVED: TEXTS.classArchived,
+  ENROLLMENT_CODE_REQUIRED: TEXTS.enrollmentRequired,
+  ENROLLMENT_CODE_INVALID: TEXTS.enrollmentInvalid,
+  ONBOARDING_UNDERAGE: TEXTS.underage,
   [UNAVAILABLE]: TEXTS.unavailable,
 };
 
-export function problemOf(error: unknown): Problem {
+/** `overrides` troca a mensagem de um código no contexto da tela (por exemplo, 404 de turma). */
+export function problemOf(error: unknown, overrides: Readonly<Record<string, string>> = {}): Problem {
   if (!(error instanceof ApiError)) {
     return { message: TEXTS.unexpected(null), waitSeconds: null };
+  }
+  const specific = overrides[error.code];
+  if (specific !== undefined) {
+    return { message: specific, waitSeconds: null };
   }
   if (error.code === 'RATE_LIMIT_EXCEEDED') {
     const waitSeconds = error.retryAfterSeconds ?? 1;

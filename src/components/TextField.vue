@@ -4,7 +4,8 @@ import { computed, ref } from 'vue';
 const props = defineProps<{
   id: string;
   label: string;
-  type?: 'text' | 'email' | 'password';
+  type?: 'text' | 'email' | 'password' | 'date' | 'tel';
+  inputmode?: 'numeric' | 'tel';
   autocomplete: string;
   error?: string | null;
   hint?: string;
@@ -28,6 +29,7 @@ defineExpose({ focus: () => input.value?.focus() });
       :type="type ?? 'text'"
       :name="id"
       :autocomplete="autocomplete"
+      :inputmode="inputmode"
       autocapitalize="none"
       spellcheck="false"
       :aria-invalid="error ? 'true' : undefined"

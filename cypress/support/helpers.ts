@@ -51,7 +51,7 @@ export function open(path: string): void {
   });
 }
 
-/** Tab real do navegador, sem o simulado. */
-export function press(key: 'Tab'): void {
-  cy.press(key === 'Tab' ? Cypress.Keyboard.Keys.TAB : key);
+/** Tecla real do navegador, sem o simulado (que não segue links). */
+export function press(key: 'Tab' | 'Enter'): void {
+  cy.press(key === 'Tab' ? Cypress.Keyboard.Keys.TAB : Cypress.Keyboard.Keys.ENTER);
 }

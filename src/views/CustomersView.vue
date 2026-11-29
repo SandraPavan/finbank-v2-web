@@ -4,6 +4,7 @@ import type { Customer, IssuedCredential } from '../api/api';
 import ModalDialog from '../components/ModalDialog.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import { useSession } from '../session/session';
+import { when } from '../support/dates';
 import { usePages } from '../support/pages';
 import { type Problem, useProblemHandler } from '../support/problems';
 
@@ -112,7 +113,6 @@ async function copy(): Promise<void> {
   }
 }
 
-const when = (iso: string): string => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso));
 </script>
 
 <template>

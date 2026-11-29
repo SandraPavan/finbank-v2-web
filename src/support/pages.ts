@@ -11,10 +11,14 @@ export interface PagedList<T> {
   loadMore(): Promise<void>;
 }
 
-/** Lista paginada da API; respostas que chegam depois de a tela sair são descartadas. */
-export function usePages<T>(fetchPage: (offset: number) => Promise<Page<T>>): PagedList<T> {
+/**
+ * Lista paginada da API; respostas que chegam depois de a tela sair são descartadas. A continuação
+ * (deslocamento ou cursor opaco) vem sempre da página anterior; a primeira página é pedida com `first`,
+ * ao montar a tela ou, com `immediate` falso, na primeira chamada de `loadMore`.
+ */
+export function usePages<T, C = number>(fetchPage: (next: C) => Promise<Page<T, C>>, first: C = 0 as C, immediate = true): PagedList<T> {
   const items = shallowRef<readonly T[]>([]);
-  const next = ref<number | null>(0);
+  let next: C | null = first;
   const more = ref(false);
   const loaded = ref(false);
   const busy = ref(false);
@@ -23,17 +27,17 @@ export function usePages<T>(fetchPage: (offset: number) => Promise<Page<T>>): Pa
   let alive = true;
 
   async function loadMore(): Promise<void> {
-    if (busy.value || next.value === null) {
+    if (busy.value || next === null) {
       return;
     }
     busy.value = true;
     problem.value = null;
     try {
-      const page = await fetchPage(next.value);
+      const page = await fetchPage(next);
       if (alive) {
         items.value = [...items.value, ...page.items];
-        next.value = page.nextOffset;
-        more.value = page.nextOffset !== null;
+        next = page.next;
+        more.value = page.next !== null;
         loaded.value = true;
       }
     } catch (error) {
@@ -47,7 +51,9 @@ export function usePages<T>(fetchPage: (offset: number) => Promise<Page<T>>): Pa
     }
   }
 
-  onMounted(loadMore);
+  if (immediate) {
+    onMounted(loadMore);
+  }
   onUnmounted(() => {
     alive = false;
   });

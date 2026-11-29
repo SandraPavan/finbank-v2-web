@@ -2,28 +2,31 @@
 
 Frontend Vue/TypeScript do FinBank V2. Este repositório é público e autossuficiente: setup, execução e testes dependem só dele. As referências a histórias (DEV-xxx) vêm da documentação interna da equipe e não são necessárias para usar o projeto.
 
-Estado atual (DEV-021): autenticação de clientes e facilitadores (entrada, saída, troca e recuperação de senha), escolha de workspace e administração de clientes pelo facilitador. Sem cadastro, conta, saldo ou PIX. O navegador nunca é autoridade: a API decide cada operação, e esconder um botão não substitui a recusa dela.
+Estado atual (DEV-033): autenticação de clientes e facilitadores (entrada, saída, troca e recuperação de senha), escolha de workspace e administração de clientes pelo facilitador (DEV-021); abertura de conta pela turma, acompanhamento da solicitação com a credencial de consulta, e situação da conta, saldo e extrato do cliente (DEV-033). Sem PIX nem telas do facilitador para solicitações, política, inscrição, relógio, bloqueio ou crédito. O navegador nunca é autoridade: a API decide cada operação, e esconder um botão não substitui a recusa dela.
 
 | Rota | Tela |
 |---|---|
 | `/` | Código da turma e atalho do facilitador |
-| `/t/:alias` | Entrada do cliente (link direto da turma) |
+| `/t/:alias` | Entrada do cliente (link direto da turma), com links para abrir conta e acompanhar solicitação |
+| `/t/:alias/abrir-conta` | Abertura de conta; resultado (aprovada ou pendente, com a credencial de consulta mostrada uma vez) na mesma rota |
+| `/t/:alias/solicitacao` | Acompanhamento da solicitação pelo número e pela credencial de consulta |
 | `/facilitador` | Entrada do facilitador |
-| `/inicio` | Área do cliente |
+| `/inicio` | Sua conta: situação, saldo e extrato com "Carregar mais" |
 | `/facilitador/workspaces` e `/facilitador/workspaces/:workspaceId` | Workspaces e clientes |
 | `/senha` | Troca de senha |
 | `/recuperar` | Troca obrigatória após credencial temporária |
 
+- **Dinheiro:** valores chegam da API como texto decimal (`150.07`) e são apresentados (`R$ 150,07`) só por manipulação de texto, sem número de ponto flutuante; o sinal da linha vem da direção. O cursor do extrato é opaco: a interface só repassa o `nextCursor` recebido.
 - **Mesma origem:** `/api/` vai à API por proxy (nginx na imagem; Vite em `dev` e `preview`, com `API_PROXY_TARGET`, padrão `http://127.0.0.1:13000`). O `Host` original é preservado. Sem CORS.
 - **Segredos:** a sessão fica no cookie `HttpOnly`; token CSRF, senha e credencial temporária só em memória, nunca em URL, armazenamento do navegador ou console. Escritas não são reenviadas automaticamente.
 - **Imagem:** o nginx envia CSP restrita e `no-store` no HTML, e sobe mesmo sem a API.
 
 ## Seletores estáveis
 
-`data-testid` é contrato para automação; mudanças são registradas aqui. Campos e erros seguem `field-<campo>` e `error-<campo>`, com os campos alias, email, password, current-password, new-password e repeat-password.
+`data-testid` é contrato para automação; mudanças são registradas aqui. Campos e erros seguem `field-<campo>` e `error-<campo>`, com os campos alias, email, password, current-password, new-password, repeat-password, name, cpf, birth-date, phone, enrollment-code, request-id e status-credential.
 
 <!-- seletores -->
-`alias` `alias-form` `area-link` `cancel` `close` `confirm` `copy` `countdown` `credential` `customer` `customer-area` `customer-status` `customers` `dialog` `empty` `facilitator-link` `home-link` `issue-credential` `load-more` `login-form` `logout` `logout-all` `message` `nav-change-password` `notice` `password-form` `problem` `retry` `submit` `toggle-status` `workspace` `workspaces` `workspaces-link`
+`account-blocked` `account-status` `alias` `alias-form` `area-link` `balance` `cancel` `close` `confirm` `copy` `countdown` `credential` `credential-expiry` `customer` `customer-area` `customer-status` `customers` `dialog` `empty` `enter-link` `entry-amount` `entry-date` `entry-direction` `entry-type` `facilitator-link` `home-link` `issue-credential` `load-more` `login-form` `login-link` `logout` `logout-all` `message` `nav-change-password` `no-account` `notice` `onboarding-approved` `onboarding-form` `onboarding-link` `onboarding-pending` `onboarding-status` `password-form` `problem` `request-id` `retry` `statement` `statement-empty` `statement-item` `status-credential` `status-form` `status-link` `submit` `toggle-status` `workspace` `workspaces` `workspaces-link`
 <!-- /seletores -->
 
 ## Runtime e versões
@@ -78,7 +81,7 @@ Compatibilidade verificada com as suítes, o E2E e a CLI do `js-beautify` com `.
 ## E2E
 
 - **`test:e2e`** (`cypress/e2e/`): navegador real, build servido por `vite preview` e API interceptada. Cobre as jornadas, teclado, foco, axe com contraste em cada tela e estado, e a ausência de segredos em URL, armazenamento e console.
-- **`test:e2e:stack`** (`cypress/stack/`): jornada real contra o Compose, com a CSP do servidor ativa. **Altera senhas** das identidades usadas: use um projeto descartável. Prepare com `scripts/admin.sh` do `finbank-v2-infra` e informe `STACK_URL`, `STACK_ALIAS`, `STACK_CUSTOMER_EMAIL`, `STACK_FACILITATOR_EMAIL` e `STACK_PASSWORD` (a mesma para os dois).
+- **`test:e2e:stack`** (`cypress/stack/`): jornadas reais contra o Compose, com a CSP do servidor ativa: entrada e senhas (`journey.cy.ts`); abertura de conta automática e pendente, acompanhamento, saldo e extrato (`onboarding.cy.ts`, que prepara política, código de inscrição, aprovação e crédito pela API com a sessão do facilitador e devolve a política a `AUTOMATIC`). **Altera senhas e cria clientes, um código de inscrição e um crédito** na turma informada: use um projeto descartável. Prepare com `scripts/admin.sh` do `finbank-v2-infra` e informe `STACK_URL`, `STACK_ALIAS`, `STACK_CUSTOMER_EMAIL`, `STACK_FACILITATOR_EMAIL` e `STACK_PASSWORD` (a mesma para os dois).
 - **Binário:** o npm 11 bloqueia o install script, então o binário é instalado com `npx cypress install`.
 - **VS Code:** os scripts removem `ELECTRON_RUN_AS_NODE`, exportada pelos terminais da extensão do VS Code.
 - **Artefatos:** screenshots de falha ficam em `cypress/screenshots/`, ignorado pelo Git.

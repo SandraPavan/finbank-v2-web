@@ -40,6 +40,11 @@ const problem = (status: number, code: string, headers: Record<string, ReturnTyp
   headers: { 'Content-Type': 'application/problem+json; charset=utf-8', ...headers },
   body: { code, correlationId: regex('^[A-Za-z0-9._-]{8,64}$', 'corr-12345678') },
 });
+/** Recusa com os campos indicados em `errors[].field`. */
+const fieldProblem = (status: number, code: string, fields: string[]) => {
+  const base = problem(status, code);
+  return { ...base, body: { ...base.body, errors: fields.map((field) => ({ field })) } };
+};
 
 type Headers = Record<string, string | ReturnType<typeof regex>>;
 interface Case {
@@ -83,6 +88,48 @@ const ok = (body: unknown) => ({ status: 200, headers: json, body });
 const ME = `${A}/auth/me`;
 const LIST = `${A}/facilitator/workspaces`;
 
+// Abertura de conta: rota pré-autenticada, como o login.
+const ONBOARDING = `${A}/onboarding/requests`;
+const ONBOARDING_ALIAS = 'turma-abertura';
+const REQUEST = '44444444-4444-4444-8444-444444444444';
+const STATUS_CREDENTIAL = 'ABCD-EFGH-JKMN-PQRS-TVWX';
+const ISO = '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$';
+const applicant = {
+  alias: ONBOARDING_ALIAS, name: 'Pessoa de Contrato', cpf: '529.982.247-25', birthDate: '2000-01-31',
+  email: 'nova@contrato.test', phone: '11987654321', password: PASSWORD,
+};
+const preauthWrite = (name: string, state: string, path: string, body: Record<string, string>, response: Case['response'], run: Case['run'], rest: Partial<Case>): Case => ({
+  name, state, method: 'POST', path, headers: { ...jsonRequest, ...preauthCookie, ...csrf }, body, response, cookie: PREAUTH, run, ...rest,
+});
+const apply = (body: Record<string, string>): Case['run'] => (api) =>
+  api.submitOnboarding({ enrollmentCode: '', alias: '', name: '', cpf: '', birthDate: '', email: '', phone: '', password: '', ...body });
+const submit = (name: string, state: string, body: Record<string, string>, response: Case['response'], rest: Partial<Case>): Case =>
+  preauthWrite(name, state, ONBOARDING, body, response, apply(body), rest);
+const askStatus = (credential: string): Case['run'] => (api) => api.onboardingStatus(REQUEST, credential);
+
+// Conta e extrato do cliente.
+const ACCOUNT = `${A}/accounts/me`;
+const STATEMENT = `${A}/accounts/me/statement`;
+/** Exemplo no formato aceito hoje pela API; a interface só repassa o cursor que recebeu. */
+const STATEMENT_CURSOR = 's1.4102444800000.ffffffff-ffff-4fff-bfff-ffffffffffff';
+const NEXT_CURSOR = 's1.4102444800000.eeeeeeee-eeee-4eee-beee-eeeeeeeeeeee';
+const money = (example: string) => regex('^[0-9]+\\.[0-9]{2}$', example);
+const statementPage = (nextCursor: unknown) => ok({
+  accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'),
+  items: eachLike({
+    entryId: regex(`^${UUID}$`, '77777777-7777-4777-8777-777777777777'),
+    operationId: regex(`^${UUID}$`, '88888888-8888-4888-8888-888888888888'),
+    type: regex('^(EDUCATIONAL_CREDIT|TRANSFER|REVERSAL)$', 'EDUCATIONAL_CREDIT'),
+    modality: like(null),
+    direction: regex('^(CREDIT|DEBIT)$', 'CREDIT'),
+    amount: money('1.00'),
+    status: 'COMPLETED',
+    reversesOperationId: like(null),
+    occurredAt: regex(ISO, '2026-11-29T12:00:00.000Z'),
+  }),
+  nextCursor,
+});
+
 const CASES: Case[] = [
   login('customer', 'login de cliente', 'cliente com senha', customerLogin, ok(opened('CUSTOMER')), asCustomer, { expected: { profile: 'CUSTOMER', passwordChangeRequired: false } }),
   login('customer', 'login de cliente recusado', 'cliente com outra senha', customerLogin, problem(401, 'AUTH_INVALID_CREDENTIALS'), asCustomer, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
@@ -108,8 +155,8 @@ const CASES: Case[] = [
   write('concluir recuperação', 'sessão restrita de cliente', `${A}/auth/password/recovery`, ok(opened('CUSTOMER')), (api) => api.completeRecovery(NEW_PASSWORD), { body: { newPassword: NEW_PASSWORD }, expected: { passwordChangeRequired: false } }),
   write('concluir com a credencial temporária', 'sessão restrita de cliente', `${A}/auth/password/recovery`, problem(422, 'PASSWORD_POLICY_VIOLATION'), (api) => api.completeRecovery(PASSWORD), { body: { newPassword: PASSWORD }, error: { code: 'PASSWORD_POLICY_VIOLATION' } }),
 
-  read('workspaces', 'sessão de facilitador', LIST, ok({ items: eachLike({ workspaceId: regex(`^${UUID}$`, WORKSPACE), alias: string('turma-contrato') }), nextOffset: null }), (api) => api.workspaces(0), { query: { offset: '0' }, expected: { items: [{ workspaceId: WORKSPACE, alias: 'turma-contrato' }], nextOffset: null } }),
-  read('workspaces com mais páginas', 'sessão de facilitador com muitos workspaces', LIST, ok({ items: eachLike({ workspaceId: regex(`^${UUID}$`, WORKSPACE), alias: like(null) }, 20), nextOffset: integer(20) }), (api) => api.workspaces(0), { query: { offset: '0' }, expected: { nextOffset: 20 } }),
+  read('workspaces', 'sessão de facilitador', LIST, ok({ items: eachLike({ workspaceId: regex(`^${UUID}$`, WORKSPACE), alias: string('turma-contrato') }), nextOffset: null }), (api) => api.workspaces(0), { query: { offset: '0' }, expected: { items: [{ workspaceId: WORKSPACE, alias: 'turma-contrato' }], next: null } }),
+  read('workspaces com mais páginas', 'sessão de facilitador com muitos workspaces', LIST, ok({ items: eachLike({ workspaceId: regex(`^${UUID}$`, WORKSPACE), alias: like(null) }, 20), nextOffset: integer(20) }), (api) => api.workspaces(0), { query: { offset: '0' }, expected: { next: 20 } }),
   read('workspaces por cliente', 'sessão de cliente', LIST, problem(403, 'ACCESS_DENIED'), (api) => api.workspaces(0), { query: { offset: '0' }, error: { code: 'ACCESS_DENIED' } }),
   read('workspaces em sessão restrita', 'sessão restrita de facilitador', LIST, problem(403, 'PASSWORD_CHANGE_REQUIRED'), (api) => api.workspaces(0), { query: { offset: '0' }, error: { code: 'PASSWORD_CHANGE_REQUIRED' } }),
   read('workspace', 'sessão de facilitador', `${LIST}/${WORKSPACE}`, ok({ workspaceId: WORKSPACE, alias: string('turma-contrato') }), (api) => api.workspace(WORKSPACE), { expected: { workspaceId: WORKSPACE, alias: 'turma-contrato' } }),
@@ -121,6 +168,27 @@ const CASES: Case[] = [
   write('emitir credencial', 'sessão de facilitador', `${customerPath}/${CUSTOMER}/password-reset`, ok({ customerId: CUSTOMER, temporaryCredential: regex('^([0-9A-Z]{4}-){4}[0-9A-Z]{4}$', 'AAAA-BBBB-CCCC-DDDD-EEEE'), expiresAt: regex('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$', '2026-11-25T12:00:00.000Z') }), (api) => api.resetCustomerPassword(WORKSPACE, CUSTOMER), { expected: { temporaryCredential: 'AAAA-BBBB-CCCC-DDDD-EEEE', expiresAt: '2026-11-25T12:00:00.000Z' } }),
   write('emitir para cliente desativado', 'sessão de facilitador com cliente desativado', `${customerPath}/${CUSTOMER}/password-reset`, problem(409, 'IDENTITY_STATE_CONFLICT'), (api) => api.resetCustomerPassword(WORKSPACE, CUSTOMER), { error: { code: 'IDENTITY_STATE_CONFLICT' } }),
   write('emitir sem vínculo', 'sessão de facilitador sem vínculo', `${customerPath}/${CUSTOMER}/password-reset`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.resetCustomerPassword(WORKSPACE, CUSTOMER), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+
+  submit('abertura aprovada', 'turma de abertura com aprovação automática', applicant, { status: 201, headers: json, body: { requestId: regex(`^${UUID}$`, REQUEST), status: 'APPROVED' } }, { expected: { status: 'APPROVED', requestId: REQUEST } }),
+  submit('abertura pendente', 'turma de abertura com aprovação manual', applicant, {
+    status: 201, headers: json,
+    body: { requestId: regex(`^${UUID}$`, REQUEST), status: 'PENDING', statusCredential: regex('^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){4}$', STATUS_CREDENTIAL), statusCredentialExpiresAt: regex(ISO, '2026-11-30T12:00:00.000Z') },
+  }, { expected: { status: 'PENDING', requestId: REQUEST, statusCredential: STATUS_CREDENTIAL } }),
+  submit('abertura com campo inválido', 'turma de abertura com aprovação automática', { ...applicant, cpf: '111.111.111-11' }, fieldProblem(400, 'VALIDATION_ERROR', ['cpf']), { error: { code: 'VALIDATION_ERROR', fields: ['cpf'] } }),
+  submit('abertura com e-mail já usado', 'turma de abertura com e-mail já usado', applicant, fieldProblem(409, 'ONBOARDING_DUPLICATE', ['email']), { error: { code: 'ONBOARDING_DUPLICATE', fields: ['email'] } }),
+  submit('abertura sem o código exigido', 'turma de abertura que exige código', applicant, problem(422, 'ENROLLMENT_CODE_REQUIRED'), { error: { code: 'ENROLLMENT_CODE_REQUIRED' } }),
+  submit('abertura com código inválido', 'turma de abertura que exige código', { ...applicant, enrollmentCode: 'ZZZZ-ZZZZ-ZZZZ' }, problem(422, 'ENROLLMENT_CODE_INVALID'), { error: { code: 'ENROLLMENT_CODE_INVALID' } }),
+  submit('abertura por menor de idade', 'turma de abertura com aprovação automática', { ...applicant, birthDate: '2020-01-31' }, problem(422, 'ONBOARDING_UNDERAGE'), { error: { code: 'ONBOARDING_UNDERAGE' } }),
+  submit('abertura em turma desconhecida', 'sem turma de abertura', applicant, problem(404, 'RESOURCE_NOT_FOUND'), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  submit('abertura em turma arquivada', 'turma de abertura arquivada', applicant, problem(409, 'WORKSPACE_ARCHIVED'), { error: { code: 'WORKSPACE_ARCHIVED' } }),
+  preauthWrite('consulta da solicitação', 'solicitação pendente com credencial de consulta', `${ONBOARDING}/status`, { requestId: REQUEST, credential: STATUS_CREDENTIAL }, ok({ requestId: REQUEST, status: regex('^(PENDING|APPROVED|REJECTED)$', 'PENDING') }), askStatus(STATUS_CREDENTIAL), { expected: 'PENDING' }),
+  preauthWrite('consulta com credencial errada', 'solicitação pendente com credencial de consulta', `${ONBOARDING}/status`, { requestId: REQUEST, credential: 'ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ' }, problem(404, 'RESOURCE_NOT_FOUND'), askStatus('ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ'), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+
+  read('conta própria', 'sessão de cliente com conta e extrato', ACCOUNT, ok({ accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), balance: money('25.00'), currency: 'BRL' }), (api) => api.ownAccount(), { expected: { status: 'ACTIVE', balance: '25.00' } }),
+  read('cliente sem conta', 'sessão de cliente sem conta', ACCOUNT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownAccount(), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  read('extrato', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(STATEMENT_CURSOR)), (api) => api.ownStatement(''), { expected: { next: STATEMENT_CURSOR } }),
+  read('extrato, página seguinte', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(NEXT_CURSOR)), (api) => api.ownStatement(STATEMENT_CURSOR), { query: { cursor: STATEMENT_CURSOR }, expected: { next: NEXT_CURSOR } }),
+  read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 ];
 
 /** Cliente da aplicação com o que o navegador faria: cookie anexado e token já obtido. */

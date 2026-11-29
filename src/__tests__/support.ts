@@ -36,6 +36,12 @@ export function sessionBody(profile: 'CUSTOMER' | 'FACILITATOR', extra: Record<s
   };
 }
 
+/** Conta e extrato vazios: telas de cliente que não tratam da conta não dependem deles. */
+export const ACCOUNT = {
+  'GET /accounts/me': { body: { accountId: 'a1', status: 'ACTIVE', balance: '0.00', currency: 'BRL' } },
+  'GET /accounts/me/statement': { body: { accountId: 'a1', items: [], nextCursor: null } },
+};
+
 export const opened = (profile: 'CUSTOMER' | 'FACILITATOR', extra: Record<string, unknown> = {}) =>
   ({ body: sessionBody(profile, { csrfToken: OTHER_TOKEN, ...extra }) }) satisfies Answer;
 

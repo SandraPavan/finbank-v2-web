@@ -1,3 +1,4 @@
+import { isMoney } from '../support/money';
 import { type Http, oneOf, record, text } from './http';
 
 export type Profile = 'CUSTOMER' | 'FACILITATOR';
@@ -21,9 +22,48 @@ export interface Customer {
   readonly status: CustomerStatus;
 }
 
-export interface Page<T> {
+/** Página da API; `next` é o deslocamento ou o cursor opaco da continuação, null na última. */
+export interface Page<T, C = number> {
   readonly items: readonly T[];
-  readonly nextOffset: number | null;
+  readonly next: C | null;
+}
+
+export type OnboardingStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface OnboardingForm {
+  readonly alias: string;
+  readonly enrollmentCode: string;
+  readonly name: string;
+  readonly cpf: string;
+  readonly birthDate: string;
+  readonly email: string;
+  readonly phone: string;
+  readonly password: string;
+}
+
+export type OnboardingResult =
+  | { readonly status: 'APPROVED'; readonly requestId: string }
+  | { readonly status: 'PENDING'; readonly requestId: string; readonly statusCredential: string; readonly statusCredentialExpiresAt: string };
+
+export type AccountStatus = 'ACTIVE' | 'BLOCKED';
+
+export interface OwnAccount {
+  readonly accountId: string;
+  readonly status: AccountStatus;
+  /** Reais com duas casas, em texto: nunca convertido para número. */
+  readonly balance: string;
+}
+
+export type EntryType = 'EDUCATIONAL_CREDIT' | 'TRANSFER' | 'REVERSAL';
+export type Modality = 'PIX_KEY' | 'PIX_COPY_PASTE' | 'PIX_QR_STATIC';
+
+export interface StatementItem {
+  readonly entryId: string;
+  readonly type: EntryType;
+  readonly modality: Modality | null;
+  readonly direction: 'CREDIT' | 'DEBIT';
+  readonly amount: string;
+  readonly occurredAt: string;
 }
 
 export interface IssuedCredential {
@@ -72,8 +112,68 @@ function page<T>(item: (value: unknown) => T) {
     if (!Array.isArray(items) || !(nextOffset === null || Number.isSafeInteger(nextOffset))) {
       throw new TypeError('página esperada');
     }
-    return { items: items.map(item), nextOffset: nextOffset as number | null };
+    return { items: items.map(item), next: nextOffset as number | null };
   };
+}
+
+function instant(value: unknown): string {
+  const iso = text(value);
+  if (Number.isNaN(Date.parse(iso))) {
+    throw new TypeError('data esperada');
+  }
+  return iso;
+}
+
+function money(value: unknown): string {
+  const amount = text(value);
+  if (!isMoney(amount)) {
+    throw new TypeError('valor monetário esperado');
+  }
+  return amount;
+}
+
+const ONBOARDING_STATUS = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+const STATUS_CREDENTIAL = /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){4}$/;
+
+function onboardingResult(value: unknown): OnboardingResult {
+  const body = record(value);
+  const requestId = text(body['requestId']);
+  const status = oneOf(body['status'], ['APPROVED', 'PENDING']);
+  if (status === 'APPROVED') {
+    return { status, requestId };
+  }
+  const statusCredential = text(body['statusCredential']);
+  if (!STATUS_CREDENTIAL.test(statusCredential)) {
+    throw new TypeError('credencial esperada');
+  }
+  return { status, requestId, statusCredential, statusCredentialExpiresAt: instant(body['statusCredentialExpiresAt']) };
+}
+
+function ownAccount(value: unknown): OwnAccount {
+  const body = record(value);
+  oneOf(body['currency'], ['BRL']);
+  return { accountId: text(body['accountId']), status: oneOf(body['status'], ['ACTIVE', 'BLOCKED']), balance: money(body['balance']) };
+}
+
+function statementItem(value: unknown): StatementItem {
+  const body = record(value);
+  oneOf(body['status'], ['COMPLETED']);
+  return {
+    entryId: text(body['entryId']),
+    type: oneOf(body['type'], ['EDUCATIONAL_CREDIT', 'TRANSFER', 'REVERSAL']),
+    modality: body['modality'] === null ? null : oneOf(body['modality'], ['PIX_KEY', 'PIX_COPY_PASTE', 'PIX_QR_STATIC']),
+    direction: oneOf(body['direction'], ['CREDIT', 'DEBIT']),
+    amount: money(body['amount']),
+    occurredAt: instant(body['occurredAt']),
+  };
+}
+
+function statement(value: unknown): Page<StatementItem, string> {
+  const { items, nextCursor } = record(value);
+  if (!Array.isArray(items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
+    throw new TypeError('extrato esperado');
+  }
+  return { items: items.map(statementItem), next: nextCursor };
 }
 
 const nothing = (): void => undefined;
@@ -140,7 +240,34 @@ export class Api {
       return { temporaryCredential: text(body['temporaryCredential']), expiresAt };
     });
   }
+
+  /** O código de inscrição só vai quando preenchido; a API decide se é exigido. */
+  submitOnboarding(form: OnboardingForm): Promise<OnboardingResult> {
+    const { enrollmentCode, ...rest } = form;
+    const body = enrollmentCode.trim() === '' ? rest : { ...rest, enrollmentCode };
+    return this.http.post('/onboarding/requests', body, onboardingResult);
+  }
+
+  onboardingStatus(requestId: string, credential: string): Promise<OnboardingStatus> {
+    return this.http.post('/onboarding/requests/status', { requestId, credential }, (value) => {
+      const body = record(value);
+      text(body['requestId']);
+      return oneOf(body['status'], ONBOARDING_STATUS);
+    });
+  }
+
+  ownAccount(): Promise<OwnAccount> {
+    return this.http.get('/accounts/me', ownAccount);
+  }
+
+  /** O cursor é opaco: só repassado como a API o devolveu. */
+  ownStatement(cursor: string): Promise<Page<StatementItem, string>> {
+    return this.http.get(cursor === FIRST_PAGE ? '/accounts/me/statement' : `/accounts/me/statement?cursor=${encodeURIComponent(cursor)}`, statement);
+  }
 }
+
+/** Primeira página do extrato: sem cursor. */
+export const FIRST_PAGE = '';
 
 function customerPath(workspaceId: string, customerId: string): string {
   return `/facilitator/workspaces/${segment(workspaceId)}/customers/${segment(customerId)}`;

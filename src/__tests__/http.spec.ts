@@ -94,3 +94,102 @@ describe('falhas', () => {
     expect((await failure(s.api.resetCustomerPassword('w', 'c'))).code).toBe('UNEXPECTED_RESPONSE');
   });
 });
+
+describe('campos recusados', () => {
+  it('lê só nomes de campo em formato conhecido, sem valores e sem repetição', async () => {
+    const body = { code: 'VALIDATION_ERROR', correlationId: 'corr-12345678', errors: [{ field: 'cpf' }, { field: 'cpf' }, { field: 'birthDate' }, { field: '<b>x</b>' }, { field: 7 }, 'name', null] };
+    const s = setup({ 'POST /onboarding/requests': { status: 400, body } });
+    const error = await failure(s.api.submitOnboarding(FORM));
+    expect(error.fields).toEqual(['cpf', 'birthDate']);
+  });
+
+  it('sem código conhecido, nenhum campo', async () => {
+    const s = setup({ 'POST /onboarding/requests': { status: 400, body: { code: '<x>', errors: [{ field: 'cpf' }] } } });
+    expect(await failure(s.api.submitOnboarding(FORM))).toMatchObject({ code: 'UNEXPECTED_RESPONSE', fields: [] });
+  });
+});
+
+const FORM = { alias: 'turma-a', enrollmentCode: '', name: 'Ana', cpf: '529.982.247-25', birthDate: '2000-01-31', email: 'a@b.test', phone: '11987654321', password: 'senha de teste longa' };
+const CREDENTIAL = 'ABCD-EFGH-JKMN-PQRS-TVWX';
+
+describe('abertura de conta', () => {
+  it('envia exatamente os campos, com o código só quando preenchido', async () => {
+    const s = setup({ 'POST /onboarding/requests': { status: 201, body: { requestId: 'r1', status: 'APPROVED' } } });
+    expect(await s.api.submitOnboarding(FORM)).toEqual({ status: 'APPROVED', requestId: 'r1' });
+    const expected: Partial<typeof FORM> = { ...FORM };
+    delete expected.enrollmentCode;
+    expect(s.calls.at(-1)).toMatchObject({ token: TOKEN });
+    expect(s.calls.at(-1)?.body).toEqual(expected);
+    await s.api.submitOnboarding({ ...FORM, enrollmentCode: 'ABCD-1234' });
+    expect(s.calls.at(-1)?.body).toEqual({ ...FORM, enrollmentCode: 'ABCD-1234' });
+  });
+
+  it('pendente traz a credencial de consulta', async () => {
+    const body = { requestId: 'r1', status: 'PENDING', statusCredential: CREDENTIAL, statusCredentialExpiresAt: '2026-11-30T12:00:00.000Z' };
+    const s = setup({ 'POST /onboarding/requests': { status: 201, body } });
+    expect(await s.api.submitOnboarding(FORM)).toEqual({ status: 'PENDING', requestId: 'r1', statusCredential: CREDENTIAL, statusCredentialExpiresAt: body.statusCredentialExpiresAt });
+  });
+
+  it.each([
+    { requestId: 'r1', status: 'REJECTED' },
+    { requestId: 'r1', status: 'PENDING' },
+    { requestId: 'r1', status: 'PENDING', statusCredential: 'abcd', statusCredentialExpiresAt: '2026-11-30T12:00:00.000Z' },
+    { requestId: 'r1', status: 'PENDING', statusCredential: CREDENTIAL, statusCredentialExpiresAt: 'amanhã' },
+  ])('resposta fora do contrato: %j', async (body) => {
+    const s = setup({ 'POST /onboarding/requests': { status: 201, body } });
+    expect((await failure(s.api.submitOnboarding(FORM))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+
+  it('consulta envia número e credencial e devolve só o estado', async () => {
+    const s = setup({ 'POST /onboarding/requests/status': [{ body: { requestId: 'r1', status: 'REJECTED' } }, { body: { requestId: 'r1', status: 'OUTRO' } }] });
+    expect(await s.api.onboardingStatus('r1', CREDENTIAL)).toBe('REJECTED');
+    expect(s.calls.at(-1)?.body).toEqual({ requestId: 'r1', credential: CREDENTIAL });
+    expect((await failure(s.api.onboardingStatus('r1', CREDENTIAL))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+});
+
+const ITEM = { entryId: 'e1', operationId: 'o1', type: 'EDUCATIONAL_CREDIT', modality: null, direction: 'CREDIT', amount: '150.07', status: 'COMPLETED', reversesOperationId: null, occurredAt: '2026-11-29T12:00:00.000Z' };
+
+describe('conta e extrato', () => {
+  it('conta própria com saldo em texto', async () => {
+    const s = setup({ 'GET /accounts/me': { body: { accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93', currency: 'BRL' } } });
+    expect(await s.api.ownAccount()).toEqual({ accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93' });
+  });
+
+  it.each([
+    { accountId: 'a1', status: 'ACTIVE', balance: 150.07, currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', balance: '150.1', currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', balance: '-1.00', currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', balance: '1.00', currency: 'USD' },
+    { accountId: 'a1', status: 'CLOSED', balance: '1.00', currency: 'BRL' },
+  ])('conta fora do contrato: %j', async (body) => {
+    const s = setup({ 'GET /accounts/me': { body } });
+    expect((await failure(s.api.ownAccount())).code).toBe('UNEXPECTED_RESPONSE');
+  });
+
+  it('extrato: primeira página sem cursor; a seguinte repassa o cursor opaco como veio', async () => {
+    const cursor = 's1.1764417600000.e1/+?&=';
+    const s = setup({
+      'GET /accounts/me/statement': { body: { accountId: 'a1', items: [ITEM], nextCursor: cursor } },
+      [`GET /accounts/me/statement?cursor=${encodeURIComponent(cursor)}`]: { body: { accountId: 'a1', items: [], nextCursor: null } },
+    });
+    const first = await s.api.ownStatement('');
+    expect(first).toEqual({ items: [{ entryId: 'e1', type: 'EDUCATIONAL_CREDIT', modality: null, direction: 'CREDIT', amount: '150.07', occurredAt: ITEM.occurredAt }], next: cursor });
+    expect(await s.api.ownStatement(first.next ?? '')).toEqual({ items: [], next: null });
+    expect(s.calls.map((c) => c.path)).toEqual(['/accounts/me/statement', `/accounts/me/statement?cursor=${encodeURIComponent(cursor)}`]);
+  });
+
+  it.each([
+    { accountId: 'a1', items: [ITEM], nextCursor: '' },
+    { accountId: 'a1', items: [ITEM], nextCursor: 3 },
+    { accountId: 'a1', items: {}, nextCursor: null },
+    { accountId: 'a1', items: [{ ...ITEM, amount: 150.07 }], nextCursor: null },
+    { accountId: 'a1', items: [{ ...ITEM, direction: 'IN' }], nextCursor: null },
+    { accountId: 'a1', items: [{ ...ITEM, status: 'FAILED' }], nextCursor: null },
+    { accountId: 'a1', items: [{ ...ITEM, modality: 'BOLETO' }], nextCursor: null },
+    { accountId: 'a1', items: [{ ...ITEM, occurredAt: 'ontem' }], nextCursor: null },
+  ])('extrato fora do contrato nunca vira dado parcial: %j', async (body) => {
+    const s = setup({ 'GET /accounts/me/statement': { body } });
+    expect((await failure(s.api.ownStatement(''))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+});

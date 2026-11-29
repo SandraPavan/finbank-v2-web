@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { flushPromises } from '@vue/test-utils';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type Answer, opened, problem, sessionBody, start } from './support';
+import { ACCOUNT, type Answer, opened, problem, sessionBody, start } from './support';
 
 const ANON = { 'GET /auth/me': problem(401, 'AUTH_SESSION_REQUIRED') };
-const CUSTOMER = { 'GET /auth/me': { body: sessionBody('CUSTOMER') } };
+const CUSTOMER = { 'GET /auth/me': { body: sessionBody('CUSTOMER') }, ...ACCOUNT };
 const FACILITATOR = { 'GET /auth/me': { body: sessionBody('FACILITATOR') } };
 const PASSWORD = 'senha de teste longa';
 const LIST = 'GET /facilitator/workspaces?offset=0';
@@ -39,10 +39,10 @@ describe('entrada', () => {
   });
 
   it('cliente entra pela turma do endereço e chega à própria área', async () => {
-    const s = await start('/t/turma-a', { ...ANON, 'POST /auth/customer/login': opened('CUSTOMER') });
+    const s = await start('/t/turma-a', { ...ANON, ...ACCOUNT, 'POST /auth/customer/login': opened('CUSTOMER') });
     await s.fill({ email: ' Ana@Example.test ', password: PASSWORD });
     await s.submit();
-    expect(s.calls.at(-1)).toMatchObject({ path: '/auth/customer/login', body: { alias: 'turma-a', email: 'Ana@Example.test', password: PASSWORD } });
+    expect(s.calls.filter((c) => c.method === 'POST').at(-1)).toMatchObject({ path: '/auth/customer/login', body: { alias: 'turma-a', email: 'Ana@Example.test', password: PASSWORD } });
     expect(s.path()).toBe('/inicio');
     expect(s.find('customer-area')).not.toBeNull();
   });
@@ -277,7 +277,7 @@ describe('recuperação', () => {
 
   it('login com credencial temporária leva à troca obrigatória e, depois, à área', async () => {
     const s = await start('/t/turma-a', {
-      ...ANON, 'POST /auth/customer/login': opened('CUSTOMER', { passwordChangeRequired: true }), 'POST /auth/password/recovery': opened('CUSTOMER'),
+      ...ANON, ...ACCOUNT, 'POST /auth/customer/login': opened('CUSTOMER', { passwordChangeRequired: true }), 'POST /auth/password/recovery': opened('CUSTOMER'),
     });
     await s.fill({ email: 'a@b', password: 'AAAA-BBBB-CCCC-DDDD-EEEE' });
     await s.submit();
@@ -285,7 +285,7 @@ describe('recuperação', () => {
     expect(s.find('field-current-password')).toBeNull();
     await s.fill({ 'new-password': PASSWORD, 'repeat-password': PASSWORD });
     await s.submit();
-    expect(s.calls.at(-1)).toMatchObject({ path: '/auth/password/recovery', body: { newPassword: PASSWORD } });
+    expect(s.calls.filter((c) => c.method === 'POST').at(-1)).toMatchObject({ path: '/auth/password/recovery', body: { newPassword: PASSWORD } });
     expect([s.path(), s.session.state.status]).toEqual(['/inicio', 'active']);
   });
 
@@ -454,7 +454,6 @@ describe('estrutura', () => {
       expect(s.host.querySelectorAll(tag), tag).toHaveLength(1);
     }
     expect(s.host.querySelector('footer')?.textContent).toContain('Ambiente educacional simulado. Use apenas dados fictícios.');
-    expect(s.text()).not.toMatch(/R\$|\bsaldo\b|\bextrato\b|\bpix\b/i);
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });

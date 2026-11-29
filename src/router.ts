@@ -10,6 +10,8 @@ import CustomersView from './views/CustomersView.vue';
 import FacilitatorLoginView from './views/FacilitatorLoginView.vue';
 import HomeView from './views/HomeView.vue';
 import MessageView from './views/MessageView.vue';
+import OnboardingStatusView from './views/OnboardingStatusView.vue';
+import OnboardingView from './views/OnboardingView.vue';
 import RecoveryView from './views/RecoveryView.vue';
 import WorkspacesView from './views/WorkspacesView.vue';
 
@@ -24,8 +26,10 @@ declare module 'vue-router' {
 export const ROUTES: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: HomeView, meta: { title: 'Entrar no FinBank V2' } },
   { path: '/t/:alias', name: 'customer-login', component: CustomerLoginView, props: true, meta: { title: 'Entrar' } },
+  { path: '/t/:alias/abrir-conta', name: 'customer-onboarding', component: OnboardingView, props: true, meta: { title: 'Abrir conta' } },
+  { path: '/t/:alias/solicitacao', name: 'onboarding-status', component: OnboardingStatusView, props: true, meta: { title: 'Acompanhar solicitação' } },
   { path: '/facilitador', name: 'facilitator-login', component: FacilitatorLoginView, meta: { title: 'Entrar como facilitador' } },
-  { path: '/inicio', name: 'customer-area', component: CustomerAreaView, meta: { title: 'Sua área', access: 'CUSTOMER' } },
+  { path: '/inicio', name: 'customer-area', component: CustomerAreaView, meta: { title: 'Sua conta', access: 'CUSTOMER' } },
   { path: '/facilitador/workspaces', name: 'workspaces', component: WorkspacesView, meta: { title: 'Workspaces', access: 'FACILITATOR' } },
   {
     path: '/facilitador/workspaces/:workspaceId', name: 'customers', component: CustomersView, props: true,

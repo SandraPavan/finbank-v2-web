@@ -25,6 +25,8 @@ function workspaceA(): void {
 
 beforeEach(() => {
   api('GET', '/auth/csrf', { body: { csrfToken: TOKEN } });
+  api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'ACTIVE', balance: '0.00', currency: 'BRL' } });
+  api('GET', '/accounts/me/statement', { body: { accountId: 'a1', items: [], nextCursor: null } });
 });
 
 describe('entrada', () => {
@@ -69,7 +71,7 @@ describe('entrada', () => {
     cy.focused().should('have.attr', 'data-testid', 'submit').type('{enter}');
     cy.wait('@login').its('request.headers').should('include', { 'x-csrf-token': TOKEN });
     cy.location('pathname').should('eq', '/inicio');
-    cy.focused().should('match', 'h1').and('contain.text', 'Sua área');
+    cy.focused().should('match', 'h1').and('contain.text', 'Sua conta');
     checkA11y();
     expectNoTraces([PASSWORD, TOKEN]);
   });

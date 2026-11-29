@@ -4,6 +4,8 @@ export class ApiError extends Error {
     readonly code: string,
     readonly correlationId: string | null = null,
     readonly retryAfterSeconds: number | null = null,
+    /** Campos recusados (`errors[].field`), só nomes em formato conhecido; nunca os valores. */
+    readonly fields: readonly string[] = [],
   ) {
     super(code);
     this.name = 'ApiError';
@@ -17,6 +19,7 @@ export const UNEXPECTED = 'UNEXPECTED_RESPONSE';
 
 const SAFE_CODE = /^[A-Z_]{3,60}$/;
 const SAFE_CORRELATION = /^[A-Za-z0-9._-]{8,64}$/;
+const SAFE_FIELD = /^[a-zA-Z]{1,40}$/;
 const GATEWAY = new Set([502, 503, 504]);
 
 export type Parser<T> = (value: unknown) => T;
@@ -119,7 +122,18 @@ async function toError(response: Response): Promise<ApiError> {
     known ?? (GATEWAY.has(response.status) ? UNAVAILABLE : UNEXPECTED),
     correlation(problem['correlationId'] ?? response.headers.get('X-Correlation-ID')),
     /^[1-9][0-9]{0,5}$/.test(retryAfter) ? Number(retryAfter) : null,
+    known === null ? [] : fieldsOf(problem['errors']),
   );
+}
+
+function fieldsOf(errors: unknown): string[] {
+  if (!Array.isArray(errors)) {
+    return [];
+  }
+  const fields = errors.map((error: unknown) =>
+    typeof error === 'object' && error !== null ? (error as Record<string, unknown>)['field'] : undefined,
+  );
+  return [...new Set(fields.filter((field): field is string => typeof field === 'string' && SAFE_FIELD.test(field)))];
 }
 
 function correlation(value: unknown): string | null {
