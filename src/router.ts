@@ -14,6 +14,7 @@ import MessageView from './views/MessageView.vue';
 import OnboardingRequestsView from './views/OnboardingRequestsView.vue';
 import OnboardingStatusView from './views/OnboardingStatusView.vue';
 import OnboardingView from './views/OnboardingView.vue';
+import PixKeysView from './views/PixKeysView.vue';
 import RecoveryView from './views/RecoveryView.vue';
 import WorkspaceLayout from './views/WorkspaceLayout.vue';
 import WorkspacePreparationView from './views/WorkspacePreparationView.vue';
@@ -35,6 +36,7 @@ export const ROUTES: RouteRecordRaw[] = [
   { path: '/t/:alias/solicitacao', name: 'onboarding-status', component: OnboardingStatusView, props: true, meta: { title: 'Acompanhar solicitação' } },
   { path: '/facilitador', name: 'facilitator-login', component: FacilitatorLoginView, meta: { title: 'Entrar como facilitador' } },
   { path: '/inicio', name: 'customer-area', component: CustomerAreaView, meta: { title: 'Sua conta', access: 'CUSTOMER' } },
+  { path: '/inicio/chaves', name: 'pix-keys', component: PixKeysView, meta: { title: 'Chaves PIX', access: 'CUSTOMER' } },
   { path: '/facilitador/workspaces/nova', name: 'workspace-preparation', component: WorkspacePreparationView, meta: { title: 'Preparar nova turma', access: 'FACILITATOR' } },
   { path: '/facilitador/workspaces', name: 'workspaces', component: WorkspacesView, meta: { title: 'Workspaces', access: 'FACILITATOR' } },
   {

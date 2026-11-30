@@ -24,7 +24,8 @@ const entry = (amount: string) => ({
 });
 const credited = (amount: string, replayed = false): Answer => ({ status: replayed ? 200 : 201, body: { creditId: 'k', operationId: 'o', workspaceId: 'w1', customerId: 'c1', accountId: 'a1', amount, replayed } });
 const routes = (extra: Record<string, Answer | Answer[]> = {}) => ({
-  ...FACILITATOR, 'GET /facilitator/workspaces/w1': { body: workspaceBody() }, [ACCOUNT]: account('10.00'), [STATEMENT]: page(), ...extra,
+  ...FACILITATOR, 'GET /facilitator/workspaces/w1': { body: workspaceBody() }, [ACCOUNT]: account('10.00'), [STATEMENT]: page(),
+  [`GET ${C}/pix-keys`]: { body: { customerId: 'c1', items: [] } }, ...extra,
 });
 
 async function axeClean(): Promise<void> {

@@ -166,6 +166,25 @@ export interface StatementItem {
   readonly occurredAt: string;
 }
 
+export const PIX_KEY_TYPES = ['CPF', 'PHONE', 'EMAIL', 'RANDOM'] as const;
+export type PixKeyType = (typeof PIX_KEY_TYPES)[number];
+
+/** Chave PIX como a API devolve: o valor é canônico e vem do cadastro (ou gerado, na aleatória). */
+export interface PixKey {
+  readonly id: string;
+  readonly type: PixKeyType;
+  readonly value: string;
+  readonly status: 'ACTIVE' | 'DELETED';
+  readonly createdAt: string;
+  readonly deletedAt: string | null;
+}
+
+/** `replayed`: a mesma intenção já tinha sido registrada (200); nada foi feito de novo. */
+export interface CreatedPixKey {
+  readonly key: PixKey;
+  readonly replayed: boolean;
+}
+
 export interface IssuedCredential {
   readonly temporaryCredential: string;
   readonly expiresAt: string;
@@ -293,6 +312,28 @@ function instant(value: unknown): string {
     throw new TypeError('data esperada');
   }
   return iso;
+}
+
+function pixKey(value: unknown): PixKey {
+  const body = record(value);
+  const status = oneOf(body['status'], ['ACTIVE', 'DELETED']);
+  const deletedAt = body['deletedAt'] === null ? null : instant(body['deletedAt']);
+  if ((status === 'DELETED') !== (deletedAt !== null)) {
+    throw new TypeError('data de exclusão incoerente com o estado');
+  }
+  return { id: text(body['id']), type: oneOf(body['type'], PIX_KEY_TYPES), value: text(body['value']), status, createdAt: instant(body['createdAt']), deletedAt };
+}
+
+/** Listas de chaves trazem só as ativas. */
+function activePixKeys(items: unknown): readonly PixKey[] {
+  if (!Array.isArray(items)) {
+    throw new TypeError('lista de chaves esperada');
+  }
+  const keys = items.map(pixKey);
+  if (keys.some((key) => key.status !== 'ACTIVE')) {
+    throw new TypeError('a lista traz só chaves ativas');
+  }
+  return keys;
 }
 
 function money(value: unknown): string {
@@ -584,6 +625,47 @@ export class Api {
       const body = record(value);
       text(body['requestId']);
       return oneOf(body['status'], ONBOARDING_STATUS);
+    });
+  }
+
+  /** Chaves ativas do próprio cliente, em ordem de criação. */
+  pixKeys(): Promise<readonly PixKey[]> {
+    return this.http.get('/pix/keys', (value) => activePixKeys(record(value)['items']));
+  }
+
+  /** Só o tipo vai no corpo: o valor vem do cadastro. A chave identifica a intenção e se repete nas novas tentativas dela. */
+  createPixKey(type: PixKeyType, idempotencyKey: string): Promise<CreatedPixKey> {
+    return this.http.post('/pix/keys', { type }, (value, status) => {
+      if (status !== 200 && status !== 201) {
+        throw new TypeError('status de cadastro inesperado');
+      }
+      const key = pixKey(value);
+      if (key.type !== type || (status === 201 && key.status !== 'ACTIVE')) {
+        throw new TypeError('chave diferente da pedida');
+      }
+      return { key, replayed: status === 200 };
+    }, idempotencyKey);
+  }
+
+  /** Exclusão lógica; repetir devolve a chave já excluída. */
+  deletePixKey(keyId: string): Promise<PixKey> {
+    return this.http.delete(`/pix/keys/${segment(keyId)}`, (value) => {
+      const key = pixKey(value);
+      if (key.id !== keyId || key.status !== 'DELETED') {
+        throw new TypeError('chave excluída esperada');
+      }
+      return key;
+    });
+  }
+
+  /** Chaves ativas de um cliente da turma, somente leitura. */
+  customerPixKeys(workspaceId: string, customerId: string): Promise<readonly PixKey[]> {
+    return this.http.get(`${customerPath(workspaceId, customerId)}/pix-keys`, (value) => {
+      const body = record(value);
+      if (text(body['customerId']) !== customerId) {
+        throw new TypeError('cliente diferente do pedido');
+      }
+      return activePixKeys(body['items']);
     });
   }
 

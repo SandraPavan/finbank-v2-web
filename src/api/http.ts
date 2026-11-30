@@ -23,7 +23,8 @@ const SAFE_FIELD = /^[a-zA-Z]{1,40}$/;
 export const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,128}$/;
 const GATEWAY = new Set([502, 503, 504]);
 
-export type Parser<T> = (value: unknown) => T;
+/** Recebe o corpo e o status: a repetição de uma escrita idempotente pode vir só pelo status (200 × 201). */
+export type Parser<T> = (value: unknown, status: number) => T;
 /** Corpo JSON das escritas: só texto e inteiros (revisões); nunca dinheiro como número. */
 export type Body = Readonly<Record<string, string | number>>;
 type WriteMethod = 'POST' | 'PATCH' | 'DELETE';
@@ -117,7 +118,7 @@ export class Http {
     }
     try {
       const value: unknown = response.status === 204 ? undefined : await response.json();
-      const parsed = parse(value);
+      const parsed = parse(value, response.status);
       const token = typeof value === 'object' && value !== null ? (value as Record<string, unknown>)['csrfToken'] : undefined;
       if (typeof token === 'string') {
         this.token = token;

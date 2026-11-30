@@ -42,3 +42,7 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 :focus-visible { outline: 3px solid #1a4fd6; outline-offset: 2px; }
 h1:focus, .problem:focus { outline: none; }
 h1:focus-visible, .problem:focus-visible { outline: 3px solid #1a4fd6; outline-offset: 2px; }
+
+.pix-keys { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.75rem; max-width: 40rem; }
+.pix-keys li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; overflow-wrap: anywhere; }
+.option { display: flex; align-items: center; gap: 0.5rem; }

@@ -54,6 +54,7 @@ onUnmounted(() => {
         <dt>Situação</dt>
         <dd data-testid="account-status">{{ account.status === 'ACTIVE' ? 'Ativa' : 'Bloqueada' }}</dd>
       </dl>
+      <p><RouterLink :to="{ name: 'pix-keys' }" data-testid="pix-keys-link">Minhas chaves PIX</RouterLink></p>
     </template>
   </section>
   <StatementSection v-if="account !== null" :fetch-page="statementPage" />

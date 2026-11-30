@@ -203,6 +203,20 @@ const statementPage = (nextCursor: unknown) => ok({
   nextCursor,
 });
 
+// Chaves PIX: ids fixos inseridos pelos estados do provedor.
+const PIX_KEYS = `${A}/pix/keys`;
+const KEY_CPF = '9b000000-0000-4000-8000-000000000001';
+const KEY_ABSENT = '9b000000-0000-4000-8000-0000000000ff';
+const CUSTOMER_ELSEWHERE = '9c000000-0000-4000-8000-0000000000ff';
+const CONTRACT_CPF = '39053344705';
+const RANDOM_V4 = '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
+const pixKeyBody = (type: string, value: unknown, status: 'ACTIVE' | 'DELETED' = 'ACTIVE') => ({
+  id: regex(`^${UUID}$`, KEY_CPF), type, value, status, createdAt: regex(ISO, '2026-11-30T12:00:00.000Z'),
+  deletedAt: status === 'ACTIVE' ? null : regex(ISO, '2026-11-30T13:00:00.000Z'),
+});
+const createKeyCase = (name: string, state: string, type: 'CPF' | 'PHONE' | 'EMAIL' | 'RANDOM', key: string, response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, state, PIX_KEYS, response, (api) => api.createPixKey(type, key), { body: { type }, headers: keyed(key), ...rest });
+
 const CASES: Case[] = [
   login('customer', 'login de cliente', 'cliente com senha', customerLogin, ok(opened('CUSTOMER')), asCustomer, { expected: { profile: 'CUSTOMER', passwordChangeRequired: false } }),
   login('customer', 'login de cliente recusado', 'cliente com outra senha', customerLogin, problem(401, 'AUTH_INVALID_CREDENTIALS'), asCustomer, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
@@ -326,6 +340,35 @@ const CASES: Case[] = [
     pathMatcher: fromProviderState(`${PREPARATIONS}/\${preparationId}`, `${PREPARATIONS}/${PREPARATION_EXAMPLE}`),
   },
   read('relatório de preparação alheia', 'sessão de facilitador', `${PREPARATIONS}/${PREPARATION_EXAMPLE}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.workspacePreparation(PREPARATION_EXAMPLE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  read('chaves do cliente', 'sessão de cliente com cadastro aprovado e chaves', PIX_KEYS, ok({ items: eachLike(pixKeyBody('CPF', CONTRACT_CPF)) }), (api) => api.pixKeys(), {
+    expected: [{ id: KEY_CPF, type: 'CPF', value: CONTRACT_CPF, status: 'ACTIVE', deletedAt: null }],
+  }),
+  read('chaves do cliente sem chaves', 'sessão de cliente sem chaves', PIX_KEYS, ok({ items: [] }), (api) => api.pixKeys(), { expected: [] }),
+  createKeyCase('cadastrar chave aleatória', 'sessão de cliente sem chaves', 'RANDOM', 'chave-contrato-pix-1', {
+    status: 201, headers: json, body: pixKeyBody('RANDOM', regex(RANDOM_V4, '3f2a6c1e-8b4d-4e2f-9a7c-1d2e3f4a5b6c')),
+  }, { expected: { replayed: false, key: { type: 'RANDOM', status: 'ACTIVE' } } }),
+  createKeyCase('repetir cadastro de chave', 'sessão de cliente com chave de cadastro já usada', 'RANDOM', 'chave-contrato-pix-repetida', {
+    status: 200, headers: json, body: pixKeyBody('RANDOM', regex(RANDOM_V4, '3f2a6c1e-8b4d-4e2f-9a7c-1d2e3f4a5b6c')),
+  }, { expected: { replayed: true, key: { type: 'RANDOM' } } }),
+  createKeyCase('cadastro de chave com chave de idempotência usada para outro conteúdo', 'sessão de cliente com chave de cadastro já usada', 'EMAIL', 'chave-contrato-pix-repetida',
+    problem(409, 'IDEMPOTENCY_CONFLICT'), { error: { code: 'IDEMPOTENCY_CONFLICT' } }),
+  createKeyCase('cadastrar CPF sem cadastro aprovado', 'sessão de cliente sem cadastro aprovado', 'CPF', 'chave-contrato-pix-sem-dado', problem(422, 'PIX_KEY_DATA_UNAVAILABLE'), { error: { code: 'PIX_KEY_DATA_UNAVAILABLE' } }),
+  createKeyCase('cadastrar e-mail já ativo', 'sessão de cliente com chave de e-mail ativa', 'EMAIL', 'chave-contrato-pix-duplicada', problem(409, 'PIX_KEY_ALREADY_REGISTERED'), { error: { code: 'PIX_KEY_ALREADY_REGISTERED' } }),
+  createKeyCase('cadastrar acima do limite de chaves', 'sessão de cliente com cinco chaves', 'RANDOM', 'chave-contrato-pix-limite', problem(422, 'PIX_KEY_LIMIT_EXCEEDED'), { error: { code: 'PIX_KEY_LIMIT_EXCEEDED' } }),
+  createKeyCase('cadastrar chave com conta bloqueada', 'sessão de cliente com conta bloqueada e chave', 'RANDOM', 'chave-contrato-pix-bloqueada', problem(409, 'ACCOUNT_BLOCKED'), { error: { code: 'ACCOUNT_BLOCKED' } }),
+  {
+    ...write('excluir chave com conta bloqueada', 'sessão de cliente com conta bloqueada e chave', `${PIX_KEYS}/${KEY_CPF}`, ok(pixKeyBody('CPF', CONTRACT_CPF, 'DELETED')), (api) => api.deletePixKey(KEY_CPF), {
+      method: 'DELETE', expected: { id: KEY_CPF, status: 'DELETED' },
+    }),
+    pathMatcher: fromProviderState(`${PIX_KEYS}/\${keyId}`, `${PIX_KEYS}/${KEY_CPF}`),
+  },
+  write('excluir chave inexistente', 'sessão de cliente sem chaves', `${PIX_KEYS}/${KEY_ABSENT}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.deletePixKey(KEY_ABSENT), {
+    method: 'DELETE', error: { code: 'RESOURCE_NOT_FOUND' },
+  }),
+  read('chaves do cliente pelo facilitador', 'sessão de facilitador com chaves do cliente', `${customerPath}/${CUSTOMER}/pix-keys`, ok({ customerId: CUSTOMER, items: eachLike(pixKeyBody('CPF', CONTRACT_CPF)) }),
+    (api) => api.customerPixKeys(WORKSPACE, CUSTOMER), { expected: [{ id: KEY_CPF, type: 'CPF', value: CONTRACT_CPF }] }),
+  read('chaves de cliente de fora da turma', 'sessão de facilitador', `${customerPath}/${CUSTOMER_ELSEWHERE}/pix-keys`, problem(404, 'RESOURCE_NOT_FOUND'),
+    (api) => api.customerPixKeys(WORKSPACE, CUSTOMER_ELSEWHERE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 ];
 

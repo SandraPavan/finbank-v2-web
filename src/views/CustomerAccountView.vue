@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import type { AccountStatus, CustomerAccount } from '../api/api';
+import type { AccountStatus, CustomerAccount, PixKey } from '../api/api';
 import { ApiError } from '../api/http';
 import ModalDialog from '../components/ModalDialog.vue';
+import PixKeyList from '../components/PixKeyList.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import StatementSection from '../components/StatementSection.vue';
 import TextField from '../components/TextField.vue';
@@ -30,6 +31,24 @@ const accountProblem = ref<Problem | null>(null);
 const statementRound = ref(0);
 const statementPage = (cursor: string) => session.api.customerStatement(props.workspaceId, props.customerId, cursor);
 let alive = true;
+
+// Chaves PIX do cliente: somente leitura, carregadas à parte; uma falha fica na própria seção.
+const pixKeys = shallowRef<readonly PixKey[] | null>(null);
+const pixKeysProblem = ref<Problem | null>(null);
+
+async function loadPixKeys(): Promise<void> {
+  try {
+    const found = await session.api.customerPixKeys(props.workspaceId, props.customerId);
+    if (alive) {
+      pixKeys.value = found;
+      pixKeysProblem.value = null;
+    }
+  } catch (error) {
+    if (alive) {
+      pixKeysProblem.value = await problemHandler(error);
+    }
+  }
+}
 
 // Bloqueio e desbloqueio.
 const statusJustification = ref('');
@@ -80,7 +99,12 @@ async function loadAccount(): Promise<void> {
   }
 }
 
-onMounted(loadAccount);
+onMounted(async () => {
+  await loadAccount();
+  if (alive && account.value !== null) {
+    await loadPixKeys();
+  }
+});
 onUnmounted(() => {
   alive = false;
 });
@@ -297,6 +321,14 @@ const question = computed(() => {
     <!-- Bloqueada: o crédito some da tela, mas a recusa da API continua tratada. -->
     <div v-else-if="writable && creditProblem !== null" data-testid="credit-refused"><ProblemMessage :problem="creditProblem" /></div>
 
+    <section aria-labelledby="customer-pix-keys-heading" data-testid="customer-pix-keys">
+      <h2 id="customer-pix-keys-heading">Chaves PIX</h2>
+      <ProblemMessage :problem="pixKeysProblem" />
+      <template v-if="pixKeys !== null">
+        <p v-if="pixKeys.length === 0" data-testid="customer-pix-keys-empty">{{ TEXTS.customerPixKeysEmpty }}</p>
+        <PixKeyList v-else :keys="pixKeys" />
+      </template>
+    </section>
     <StatementSection :key="statementRound" :fetch-page="statementPage" />
   </template>
 
