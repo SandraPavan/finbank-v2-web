@@ -9,6 +9,7 @@ const { items, more, loaded, problem, busy, loadMore } = usePages((offset) => se
 
 <template>
   <h1 tabindex="-1">Workspaces</h1>
+  <p><RouterLink :to="{ name: 'workspace-preparation' }" data-testid="prepare-workspace-link">Preparar nova turma</RouterLink></p>
   <ProblemMessage :problem="problem" />
   <p v-if="loaded && items.length === 0" data-testid="empty">Você ainda não tem workspaces. Peça o vínculo a quem opera o ambiente.</p>
   <ul v-if="items.length > 0" data-testid="workspaces">

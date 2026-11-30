@@ -81,6 +81,41 @@ export interface EducationalCredit {
   readonly replayed: boolean;
 }
 
+export interface SeedSummary {
+  readonly seedId: string;
+  readonly version: number;
+  readonly description: string;
+  readonly customers: { readonly min: number; readonly max: number; readonly default: number };
+  readonly initialCredit: { readonly min: string; readonly max: string; readonly default: string };
+}
+
+export interface PreparationForm {
+  readonly seedId: string;
+  readonly seedVersion: number;
+  readonly alias: string;
+  readonly modality: 'SHARED' | 'ISOLATED';
+  readonly customers: number;
+  /** Já normalizado (`100.00`). */
+  readonly initialCredit: string;
+}
+
+export interface PreparedCustomer {
+  readonly reference: string;
+  readonly customerId: string;
+  readonly email: string;
+  readonly initialBalance: string;
+  /** Só na resposta da preparação; o relatório consultado depois nunca a traz. */
+  readonly temporaryCredential: string | null;
+  readonly credentialExpiresAt: string | null;
+}
+
+export interface PreparationReport {
+  readonly preparationId: string;
+  readonly workspaceId: string;
+  readonly alias: string;
+  readonly customers: readonly PreparedCustomer[];
+}
+
 export interface Customer {
   readonly customerId: string;
   readonly email: string;
@@ -333,6 +368,62 @@ function educationalCredit(value: unknown): EducationalCredit {
   return { amount: money(body['amount']), replayed: flag(body['replayed']) };
 }
 
+function integer(value: unknown): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new TypeError('inteiro esperado');
+  }
+  return value as number;
+}
+
+function seedSummary(value: unknown): SeedSummary {
+  const body = record(value);
+  const parameters = record(body['parameters']);
+  const customers = record(parameters['customers']);
+  const credit = record(parameters['initialCredit']);
+  return {
+    seedId: text(body['seedId']),
+    version: integer(body['version']),
+    description: text(body['description']),
+    customers: { min: integer(customers['min']), max: integer(customers['max']), default: integer(customers['default']) },
+    initialCredit: { min: money(credit['min']), max: money(credit['max']), default: money(credit['default']) },
+  };
+}
+
+const TEMPORARY_CREDENTIAL = /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){4}$/;
+
+function preparation(withCredentials: boolean) {
+  return (value: unknown): PreparationReport => {
+    const body = record(value);
+    const customers = body['customers'];
+    if (!Array.isArray(customers)) {
+      throw new TypeError('clientes esperados');
+    }
+    return {
+      preparationId: text(body['preparationId']),
+      workspaceId: text(body['workspaceId']),
+      alias: text(body['alias']),
+      customers: customers.map((item: unknown) => {
+        const customer = record(item);
+        const credential = withCredentials ? text(customer['temporaryCredential']) : null;
+        if (credential !== null && !TEMPORARY_CREDENTIAL.test(credential)) {
+          throw new TypeError('credencial esperada');
+        }
+        if (!withCredentials && ('temporaryCredential' in customer || 'credentialExpiresAt' in customer)) {
+          throw new TypeError('o relatório não traz credenciais');
+        }
+        return {
+          reference: text(customer['reference']),
+          customerId: text(customer['customerId']),
+          email: text(customer['email']),
+          initialBalance: money(customer['initialBalance']),
+          temporaryCredential: credential,
+          credentialExpiresAt: withCredentials ? instant(customer['credentialExpiresAt']) : null,
+        };
+      }),
+    };
+  };
+}
+
 function statement(value: unknown): Page<StatementItem, string> {
   const { items, nextCursor } = record(value);
   if (!Array.isArray(items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
@@ -460,6 +551,25 @@ export class Api {
   /** `amount` já normalizado (`150.07`); a chave identifica a intenção e se repete nas novas tentativas dela. */
   creditCustomer(workspaceId: string, customerId: string, amount: string, justification: string, idempotencyKey: string): Promise<EducationalCredit> {
     return this.http.post(`${customerPath(workspaceId, customerId)}/account/educational-credits`, { amount, justification }, educationalCredit, idempotencyKey);
+  }
+
+  seedCatalog(): Promise<readonly SeedSummary[]> {
+    return this.http.get('/facilitator/seed-catalog', (value) => {
+      const items = record(value)['items'];
+      if (!Array.isArray(items)) {
+        throw new TypeError('catálogo esperado');
+      }
+      return items.map(seedSummary);
+    });
+  }
+
+  prepareWorkspace(form: PreparationForm): Promise<PreparationReport> {
+    return this.http.post('/facilitator/workspace-preparations', { ...form }, preparation(true));
+  }
+
+  /** Relatório consultado depois: sem credenciais. */
+  workspacePreparation(preparationId: string): Promise<PreparationReport> {
+    return this.http.get(`/facilitator/workspace-preparations/${segment(preparationId)}`, preparation(false));
   }
 
   /** O código de inscrição só vai quando preenchido; a API decide se é exigido. */

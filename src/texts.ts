@@ -51,6 +51,10 @@ export const TEXTS = {
   creditLimit: 'O valor passa do limite do crédito educacional.',
   creditBlocked: 'A conta está bloqueada: desbloqueie antes de creditar.',
   creditConflict: 'Os dados mudaram desde a última tentativa. Confira e envie de novo.',
+  aliasTaken: 'Este código de turma já está em uso.',
+  initialCreditLimit: 'O crédito inicial passa do limite do crédito educacional.',
+  initialCreditInvalid: 'Informe um valor de R$ 0,00 até o limite, com até duas casas decimais.',
+  customersRange: (min: number, max: number): string => `Informe de ${min} a ${max}.`,
   rateLimited: (seconds: number): string => `Muitas tentativas. Tente novamente em ${seconds} segundos.`,
   unexpected: (correlationId: string | null): string =>
     correlationId === null ? 'Algo deu errado.' : `Algo deu errado. Código para suporte: ${correlationId}`,

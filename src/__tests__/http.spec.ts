@@ -311,3 +311,41 @@ describe('conta do cliente pelo facilitador', () => {
     expect((await failure(s.api.creditCustomer('w1', 'c1', '1.00', 'Justificativa ok', 'chave_intencao-1'))).code).toBe('UNEXPECTED_RESPONSE');
   });
 });
+
+describe('preparação de turma', () => {
+  const SEED = { seedId: 'turma-basica', version: 1, description: 'Turma básica', parameters: { customers: { min: 1, max: 10, default: 3 }, initialCredit: { min: '0.00', max: '1000.00', default: '100.00' } }, creates: ['x'] };
+  const CUSTOMER = { reference: 'customer:ana', customerId: 'c1', email: 'ana@example.test', accountId: 'a1', initialBalance: '100.00' };
+  const PREPARED = {
+    preparationId: 'p1', workspaceId: 'w9', alias: 'turma-nova', modality: 'ISOLATED', seed: { seedId: 'turma-basica', version: 1 },
+    parameters: { customers: 1, initialCredit: '100.00' }, createdAt: '2026-11-29T12:00:00.000Z',
+    customers: [{ ...CUSTOMER, temporaryCredential: 'ABCD-EFGH-JKMN-PQRS-TVWX', credentialExpiresAt: '2026-11-30T12:00:00.000Z' }],
+  };
+  const FORM = { seedId: 'turma-basica', seedVersion: 1, alias: 'turma-nova', modality: 'ISOLATED' as const, customers: 1, initialCredit: '100.00' };
+
+  it('catálogo com limites em texto', async () => {
+    const s = setup({ 'GET /facilitator/seed-catalog': { body: { items: [SEED] } } });
+    expect(await s.api.seedCatalog()).toEqual([{ seedId: 'turma-basica', version: 1, description: 'Turma básica', customers: { min: 1, max: 10, default: 3 }, initialCredit: { min: '0.00', max: '1000.00', default: '100.00' } }]);
+  });
+
+  it('preparação envia o corpo plano com inteiros e devolve as credenciais', async () => {
+    const s = setup({ 'POST /facilitator/workspace-preparations': { status: 201, body: PREPARED } });
+    const report = await s.api.prepareWorkspace(FORM);
+    expect(s.calls.at(-1)).toMatchObject({ body: FORM, token: TOKEN });
+    expect(report.customers[0]).toMatchObject({ temporaryCredential: 'ABCD-EFGH-JKMN-PQRS-TVWX', credentialExpiresAt: '2026-11-30T12:00:00.000Z' });
+  });
+
+  it('relatório consultado depois não pode trazer credenciais', async () => {
+    const s = setup({ 'GET /facilitator/workspace-preparations/p1': [{ body: { ...PREPARED, customers: [CUSTOMER] } }, { body: PREPARED }] });
+    expect((await s.api.workspacePreparation('p1')).customers[0]?.temporaryCredential).toBeNull();
+    expect((await failure(s.api.workspacePreparation('p1'))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+
+  it.each([
+    { ...PREPARED, customers: [{ ...CUSTOMER, temporaryCredential: 'abc', credentialExpiresAt: '2026-11-30T12:00:00.000Z' }] },
+    { ...PREPARED, customers: [{ ...CUSTOMER, initialBalance: 100, temporaryCredential: 'ABCD-EFGH-JKMN-PQRS-TVWX', credentialExpiresAt: '2026-11-30T12:00:00.000Z' }] },
+    { ...PREPARED, customers: {} },
+  ])('preparação fora do contrato: %j', async (body) => {
+    const s = setup({ 'POST /facilitator/workspace-preparations': { status: 201, body } });
+    expect((await failure(s.api.prepareWorkspace(FORM))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+});

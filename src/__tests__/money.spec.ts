@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { formatBRL, isMoney, parseAmount } from '../support/money';
+import { compareMoney, formatBRL, isMoney, parseAmount } from '../support/money';
 
 describe('valor monetário', () => {
   it.each([
@@ -49,4 +49,19 @@ describe('dinheiro sem ponto flutuante', () => {
       expect(readFileSync(path, 'utf8')).not.toMatch(/parseFloat|parseInt|Number\(|toFixed|Math\.round|\* ?100\b/);
     },
   );
+});
+
+describe('crédito inicial e comparação', () => {
+  it('zero só quando permitido', () => {
+    expect(parseAmount('0,00', { allowZero: true })).toBe('0.00');
+    expect(parseAmount('0', { allowZero: true })).toBe('0.00');
+    expect(parseAmount('0,00')).toBeNull();
+  });
+
+  it.each([
+    ['1000.00', '1000.00', 0], ['1000.01', '1000.00', 1], ['999.99', '1000.00', -1], ['0.00', '0.01', -1],
+    ['90071992547409.93', '90071992547409.92', 1], ['10.00', '9.99', 1],
+  ])('compara %s com %s sem converter: %i', (a, b, sign) => {
+    expect(Math.sign(compareMoney(a, b))).toBe(sign);
+  });
 });

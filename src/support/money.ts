@@ -29,12 +29,18 @@ const TYPED = /^([0-9]{1,9})(?:[.,]([0-9]{1,2}))?$/;
  * Normaliza o valor digitado para o texto do contrato (`150,5` → `150.50`), só por manipulação de texto.
  * Devolve null se o formato não serve ou se o valor é zero.
  */
-export function parseAmount(typed: string): string | null {
+export function parseAmount(typed: string, options: { readonly allowZero?: boolean } = {}): string | null {
   const match = TYPED.exec(typed.trim());
   if (match === null) {
     return null;
   }
   const reais = (match[1] ?? '').replace(/^0+(?=[0-9])/, '');
   const cents = (match[2] ?? '').padEnd(2, '0');
-  return reais === '0' && cents === '00' ? null : `${reais}.${cents}`;
+  return reais === '0' && cents === '00' && options.allowZero !== true ? null : `${reais}.${cents}`;
+}
+
+/** Compara dois valores do contrato (`150.07`) sem converter para número: pelo comprimento e depois pelo texto. */
+export function compareMoney(a: string, b: string): number {
+  const [left, right] = [a.replace('.', ''), b.replace('.', '')].map((digits) => digits.replace(/^0+(?=[0-9])/, ''));
+  return (left ?? '').length - (right ?? '').length || ((left ?? '') < (right ?? '') ? -1 : (left ?? '') > (right ?? '') ? 1 : 0);
 }

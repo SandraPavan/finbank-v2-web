@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Api } from '../src/api/api';
 import { ApiError, Http } from '../src/api/http';
 
-const { regex, string, integer, eachLike, like, boolean } = MatchersV3;
+const { regex, string, integer, eachLike, like, boolean, fromProviderState } = MatchersV3;
 
 const SECRET = 'S'.repeat(43);
 const TOKEN = 'T'.repeat(43);
@@ -52,6 +52,8 @@ interface Case {
   readonly state: string;
   readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly path: string;
+  /** Caminho com valor injetado pelo estado do provedor (identificador criado lá). */
+  readonly pathMatcher?: ReturnType<typeof fromProviderState<string>>;
   readonly query?: Record<string, string>;
   readonly headers?: Headers;
   readonly body?: Record<string, string | number>;
@@ -148,6 +150,35 @@ const creditCase = (name: string, state: string, customerId: string, amount: str
   write(name, state, `${accountOf(WORKSPACE, customerId)}/educational-credits`, response, (api) => api.creditCustomer(WORKSPACE, customerId, amount, CREDIT_JUSTIFICATION, key), {
     body: { amount, justification: CREDIT_JUSTIFICATION }, headers: keyed(key), ...rest,
   });
+
+// Preparação de turma nova a partir de seed.
+const PREPARATIONS = `${A}/facilitator/workspace-preparations`;
+const PREPARATION_EXAMPLE = '9d000000-0000-4000-8000-000000000001';
+const preparationRequest = (alias: string, extra: Record<string, string | number> = {}) => ({
+  seedId: 'turma-basica', seedVersion: 1, alias, modality: 'ISOLATED', customers: 2, initialCredit: '100.00', ...extra,
+});
+const prepareCase = (name: string, state: string, body: Record<string, string | number>, response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, state, PREPARATIONS, response, (api) => api.prepareWorkspace(body as never), { body, ...rest });
+const preparedCustomer = (withCredential: boolean) => ({
+  reference: regex('^customer:[a-z]{2,30}$', 'customer:ana'),
+  customerId: regex(`^${UUID}$`, CUSTOMER),
+  email: string('ana@example.test'),
+  accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'),
+  initialBalance: money('100.00'),
+  ...(withCredential
+    ? { temporaryCredential: regex('^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){4}$', 'AAAA-BBBB-CCCC-DDDD-EEEE'), credentialExpiresAt: regex(ISO, '2026-11-30T12:00:00.000Z') }
+    : {}),
+});
+const preparationBody = (alias: string, withCredential: boolean) => ({
+  preparationId: regex(`^${UUID}$`, PREPARATION_EXAMPLE),
+  workspaceId: regex(`^${UUID}$`, '9e000000-0000-4000-8000-000000000001'),
+  alias,
+  modality: 'ISOLATED',
+  seed: { seedId: 'turma-basica', version: 1 },
+  parameters: { customers: 2, initialCredit: '100.00' },
+  createdAt: regex(ISO, '2026-11-29T12:00:00.000Z'),
+  customers: eachLike(preparedCustomer(withCredential)),
+});
 
 // Conta e extrato do cliente.
 const ACCOUNT = `${A}/accounts/me`;
@@ -273,6 +304,28 @@ const CASES: Case[] = [
   creditCase('crédito em conta bloqueada', 'sessão de facilitador com conta do cliente bloqueada', CUSTOMER, '10.00', 'chave-contrato-bloqueada-1', problem(409, 'ACCOUNT_BLOCKED'), { error: { code: 'ACCOUNT_BLOCKED' } }),
   creditCase('crédito com chave usada para outro conteúdo', 'sessão de facilitador com chave de crédito já usada', CUSTOMER, '150.07', 'chave-contrato-repetida-1', problem(409, 'IDEMPOTENCY_CONFLICT'), { error: { code: 'IDEMPOTENCY_CONFLICT' } }),
   creditCase('crédito para cliente sem conta', 'sessão de facilitador', CUSTOMER_WITHOUT_ACCOUNT, '10.00', 'chave-contrato-sem-conta-1', problem(404, 'RESOURCE_NOT_FOUND'), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  read('catálogo de seeds', 'sessão de facilitador', `${A}/facilitator/seed-catalog`, ok({
+    items: eachLike({
+      seedId: 'turma-basica', version: 1, description: string('Turma básica'),
+      parameters: { customers: { min: 1, max: 10, default: 3 }, initialCredit: { min: '0.00', max: money('1000.00'), default: '100.00' } },
+      creates: eachLike(string('Clientes')),
+    }),
+  }), (api) => api.seedCatalog(), { expected: [{ seedId: 'turma-basica', version: 1, customers: { min: 1, max: 10, default: 3 } }] }),
+  prepareCase('preparar turma', 'sessão de facilitador', preparationRequest('turma-preparada-contrato'), { status: 201, headers: json, body: preparationBody('turma-preparada-contrato', true) }, {
+    expected: { alias: 'turma-preparada-contrato', customers: [{ reference: 'customer:ana', temporaryCredential: 'AAAA-BBBB-CCCC-DDDD-EEEE' }] },
+  }),
+  prepareCase('preparar com código de turma em uso', 'sessão de facilitador', preparationRequest('turma-contrato'), problem(409, 'WORKSPACE_ALIAS_TAKEN'), { error: { code: 'WORKSPACE_ALIAS_TAKEN' } }),
+  prepareCase('preparar com campo inválido', 'sessão de facilitador', preparationRequest('turma-invalida-contrato', { customers: 11 }), fieldProblem(400, 'VALIDATION_ERROR', ['customers']), { error: { code: 'VALIDATION_ERROR', fields: ['customers'] } }),
+  prepareCase('preparar acima do limite', 'sessão de facilitador', preparationRequest('turma-limite-contrato', { initialCredit: '1000.01' }), {
+    ...fieldProblem(422, 'CREDIT_LIMIT_EXCEEDED', ['initialCredit']),
+  }, { error: { code: 'CREDIT_LIMIT_EXCEEDED' } }),
+  {
+    ...read('relatório da preparação', 'sessão de facilitador com turma preparada', `${PREPARATIONS}/${PREPARATION_EXAMPLE}`, ok(preparationBody('turma-relatorio-contrato', false)), (api) => api.workspacePreparation(PREPARATION_EXAMPLE), {
+      expected: { alias: 'turma-relatorio-contrato', customers: [{ reference: 'customer:ana', temporaryCredential: null }] },
+    }),
+    pathMatcher: fromProviderState(`${PREPARATIONS}/\${preparationId}`, `${PREPARATIONS}/${PREPARATION_EXAMPLE}`),
+  },
+  read('relatório de preparação alheia', 'sessão de facilitador', `${PREPARATIONS}/${PREPARATION_EXAMPLE}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.workspacePreparation(PREPARATION_EXAMPLE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 ];
 
@@ -293,7 +346,7 @@ describe('contrato da interface com a API', () => {
       states: [{ description: item.state }],
       uponReceiving: name,
       withRequest: {
-        method: item.method, path: item.path,
+        method: item.method, path: item.pathMatcher ?? item.path,
         ...(item.query === undefined ? {} : { query: item.query }),
         ...(item.headers === undefined ? {} : { headers: item.headers }),
         ...(item.body === undefined ? {} : { body: item.body }),
