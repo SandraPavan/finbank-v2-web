@@ -185,6 +185,54 @@ export interface CreatedPixKey {
   readonly replayed: boolean;
 }
 
+/** Período de calendário (YYYY-MM-DD, inclusivo); vazio = sem essa ponta. */
+export interface Period {
+  readonly from: string;
+  readonly to: string;
+}
+
+export const NO_PERIOD: Period = Object.freeze({ from: '', to: '' });
+
+export const PIX_PAYMENT_STATUSES = ['COMPLETED', 'REJECTED'] as const;
+export type PixPaymentStatus = (typeof PIX_PAYMENT_STATUSES)[number];
+export const REJECTION_REASONS = ['RECIPIENT_CHANGED', 'SELF_TRANSFER', 'RECIPIENT_UNAVAILABLE', 'PAYER_ACCOUNT_BLOCKED', 'INSUFFICIENT_FUNDS'] as const;
+export type RejectionReason = (typeof REJECTION_REASONS)[number];
+
+/** Destinatário como a API apresenta: nome (ou e-mail mascarado) e CPF mascarado, quando houver. */
+export interface Recipient {
+  readonly name: string;
+  readonly document: string | null;
+}
+
+export interface PixPreview {
+  readonly keyType: PixKeyType;
+  readonly keyRef: string;
+  readonly amount: string;
+  readonly recipient: Recipient;
+}
+
+/** Intenção gravada: concluída (com a transferência) ou recusada (com o motivo, sem lançamento). */
+export interface PixPayment {
+  readonly paymentId: string;
+  readonly status: PixPaymentStatus;
+  readonly rejectionReason: RejectionReason | null;
+  readonly keyType: PixKeyType;
+  readonly amount: string;
+  readonly recipient: Recipient | null;
+  readonly createdAt: string;
+}
+
+/** `replayed`: a mesma intenção já tinha sido registrada (200); é o resultado gravado. */
+export interface ConfirmedPixPayment {
+  readonly payment: PixPayment;
+  readonly replayed: boolean;
+}
+
+export interface PixHistoryFilter extends Period {
+  /** Vazio = todos. */
+  readonly status: PixPaymentStatus | '';
+}
+
 export interface IssuedCredential {
   readonly temporaryCredential: string;
   readonly expiresAt: string;
@@ -465,6 +513,37 @@ function preparation(withCredentials: boolean) {
   };
 }
 
+function recipient(value: unknown): Recipient {
+  const body = record(value);
+  return { name: text(body['name']), document: nullableText(body['document']) };
+}
+
+function pixPayment(value: unknown): PixPayment {
+  const body = record(value);
+  const status = oneOf(body['status'], PIX_PAYMENT_STATUSES);
+  const rejectionReason = body['rejectionReason'] === null ? null : oneOf(body['rejectionReason'], REJECTION_REASONS);
+  if ((status === 'REJECTED') !== (rejectionReason !== null)) {
+    throw new TypeError('motivo incoerente com a situação');
+  }
+  oneOf(body['modality'], ['PIX_KEY']);
+  oneOf(body['currency'], ['BRL']);
+  return {
+    paymentId: text(body['paymentId']),
+    status,
+    rejectionReason,
+    keyType: oneOf(body['keyType'], PIX_KEY_TYPES),
+    amount: money(body['amount']),
+    recipient: body['recipient'] === null ? null : recipient(body['recipient']),
+    createdAt: instant(body['createdAt']),
+  };
+}
+
+/** Parâmetros de consulta só com o que foi preenchido. */
+function query(params: Readonly<Record<string, string>>): string {
+  const filled = Object.entries(params).filter(([, value]) => value !== '');
+  return filled.length === 0 ? '' : `?${filled.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&')}`;
+}
+
 function statement(value: unknown): Page<StatementItem, string> {
   const { items, nextCursor } = record(value);
   if (!Array.isArray(items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
@@ -579,9 +658,9 @@ export class Api {
   }
 
   /** O cursor é opaco: só repassado como a API o devolveu. */
-  customerStatement(workspaceId: string, customerId: string, cursor: string): Promise<Page<StatementItem, string>> {
+  customerStatement(workspaceId: string, customerId: string, cursor: string, period: Period = NO_PERIOD): Promise<Page<StatementItem, string>> {
     const path = `${customerPath(workspaceId, customerId)}/account/statement`;
-    return this.http.get(cursor === FIRST_PAGE ? path : `${path}?cursor=${encodeURIComponent(cursor)}`, statement);
+    return this.http.get(`${path}${query({ cursor, from: period.from, to: period.to })}`, statement);
   }
 
   setAccountStatus(workspaceId: string, customerId: string, status: AccountStatus, justification: string): Promise<AccountStatus> {
@@ -674,8 +753,42 @@ export class Api {
   }
 
   /** O cursor é opaco: só repassado como a API o devolveu. */
-  ownStatement(cursor: string): Promise<Page<StatementItem, string>> {
-    return this.http.get(cursor === FIRST_PAGE ? '/accounts/me/statement' : `/accounts/me/statement?cursor=${encodeURIComponent(cursor)}`, statement);
+  ownStatement(cursor: string, period: Period = NO_PERIOD): Promise<Page<StatementItem, string>> {
+    return this.http.get(`/accounts/me/statement${query({ cursor, from: period.from, to: period.to })}`, statement);
+  }
+
+  /** Prévia: resolve o destinatário; nada é movimentado nem gravado. */
+  previewPixPayment(keyType: PixKeyType, key: string, amount: string): Promise<PixPreview> {
+    return this.http.post('/pix/payments/preview', { keyType, key, amount }, (value) => {
+      const body = record(value);
+      oneOf(body['currency'], ['BRL']);
+      return { keyType: oneOf(body['keyType'], PIX_KEY_TYPES), keyRef: text(body['keyRef']), amount: money(body['amount']), recipient: recipient(body['recipient']) };
+    });
+  }
+
+  /** Confirmação da intenção revisada; a chave de idempotência se repete nas novas tentativas da mesma intenção. */
+  confirmPixPayment(keyType: PixKeyType, key: string, amount: string, keyRef: string, idempotencyKey: string): Promise<ConfirmedPixPayment> {
+    return this.http.post('/pix/payments', { keyType, key, amount, keyRef }, (value, status) => {
+      if (status !== 200 && status !== 201) {
+        throw new TypeError('status de confirmação inesperado');
+      }
+      return { payment: pixPayment(value), replayed: status === 200 };
+    }, idempotencyKey);
+  }
+
+  /** Histórico do próprio pagador; o cursor é opaco e só repassado. */
+  pixPayments(cursor: string, filter: PixHistoryFilter): Promise<Page<PixPayment, string>> {
+    return this.http.get(`/pix/payments${query({ cursor, status: filter.status, from: filter.from, to: filter.to })}`, (value) => {
+      const { items, nextCursor } = record(value);
+      if (!Array.isArray(items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
+        throw new TypeError('histórico esperado');
+      }
+      return { items: items.map(pixPayment), next: nextCursor };
+    });
+  }
+
+  pixPayment(paymentId: string): Promise<PixPayment> {
+    return this.http.get(`/pix/payments/${segment(paymentId)}`, pixPayment);
   }
 }
 

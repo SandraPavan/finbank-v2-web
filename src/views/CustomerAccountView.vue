@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import type { AccountStatus, CustomerAccount, PixKey } from '../api/api';
+import type { AccountStatus, CustomerAccount, Period, PixKey } from '../api/api';
 import { ApiError } from '../api/http';
 import ModalDialog from '../components/ModalDialog.vue';
 import PixKeyList from '../components/PixKeyList.vue';
@@ -29,7 +29,7 @@ const missing = ref(false);
 const accountProblem = ref<Problem | null>(null);
 /** Muda a cada movimentação, para o extrato recomeçar com o que a API registrou. */
 const statementRound = ref(0);
-const statementPage = (cursor: string) => session.api.customerStatement(props.workspaceId, props.customerId, cursor);
+const statementPage = (cursor: string, period: Period) => session.api.customerStatement(props.workspaceId, props.customerId, cursor, period);
 let alive = true;
 
 // Chaves PIX do cliente: somente leitura, carregadas à parte; uma falha fica na própria seção.
@@ -329,7 +329,7 @@ const question = computed(() => {
         <PixKeyList v-else :keys="pixKeys" />
       </template>
     </section>
-    <StatementSection :key="statementRound" :fetch-page="statementPage" />
+    <StatementSection :key="statementRound" :fetch-page="statementPage" filterable />
   </template>
 
   <p><RouterLink :to="{ name: 'customers', params: { workspaceId } }" data-testid="customers-link">Voltar para clientes</RouterLink></p>

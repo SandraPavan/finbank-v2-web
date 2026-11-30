@@ -46,3 +46,16 @@ h1:focus-visible, .problem:focus-visible { outline: 3px solid #1a4fd6; outline-o
 .pix-keys { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.75rem; max-width: 40rem; }
 .pix-keys li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; overflow-wrap: anywhere; }
 .option { display: flex; align-items: center; gap: 0.5rem; }
+
+.period-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 1rem; margin: 0 0 1rem; }
+.period-filter .actions { align-self: flex-end; }
+tr.rejected th, tr.rejected td { color: #6b2a2a; }
+tr.rejected th::before { content: '✕ '; }
+
+/* Comprovante (D12): impressão só com o conteúdo, sem navegação nem botões. */
+@media print {
+  header, nav, footer, button, [data-print="hide"], .skip-link { display: none !important; }
+  body { color: #000; background: #fff; }
+  a { color: #000; text-decoration: none; }
+  .receipt { border: 1px solid #000; padding: 1rem; }
+}

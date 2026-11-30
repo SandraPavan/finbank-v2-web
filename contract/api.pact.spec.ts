@@ -217,6 +217,25 @@ const pixKeyBody = (type: string, value: unknown, status: 'ACTIVE' | 'DELETED' =
 const createKeyCase = (name: string, state: string, type: 'CPF' | 'PHONE' | 'EMAIL' | 'RANDOM', key: string, response: Case['response'], rest: Partial<Case>): Case =>
   write(name, state, PIX_KEYS, response, (api) => api.createPixKey(type, key), { body: { type }, headers: keyed(key), ...rest });
 
+// PIX por chave: pagador e recebedor próprios dos estados; identificadores injetados pelo provedor.
+const PIX_PAYMENTS = `${A}/pix/payments`;
+const PAYEE_CPF = '71460238001';
+const KEY_REF_EXAMPLE = '9b000000-0000-4000-8000-000000000201';
+const PAYMENT_EXAMPLE = '9d000000-0000-4000-8000-000000000201';
+const PAYMENT_ABSENT = '9d000000-0000-4000-8000-0000000002ff';
+const REUSED_PAYMENT_KEY = 'chave-contrato-pix-pagamento-repetida';
+const pixRecipient = { name: string('Pessoa Recebedora'), document: regex('^\\*\\*\\*\\.[0-9]{3}\\.[0-9]{3}-\\*\\*$', '***.602.380-**') };
+const pixPaymentBody = (status: 'COMPLETED' | 'REJECTED', reason: string | null, amount: string) => ({
+  paymentId: regex(`^${UUID}$`, PAYMENT_EXAMPLE), status, rejectionReason: reason, modality: 'PIX_KEY', keyType: 'CPF', amount: money(amount), currency: 'BRL',
+  recipient: pixRecipient, createdAt: regex(ISO, '2026-11-30T15:00:00.000Z'),
+});
+const previewCase = (name: string, state: string, key: string, response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, state, `${PIX_PAYMENTS}/preview`, response, (api) => api.previewPixPayment('CPF', key, '10.00'), { body: { keyType: 'CPF', key, amount: '10.00' }, ...rest });
+const confirmCase = (name: string, state: string, amount: string, idem: string, response: Case['response'], rest: Partial<Case>): Case => ({
+  ...write(name, state, PIX_PAYMENTS, response, (api) => api.confirmPixPayment('CPF', PAYEE_CPF, amount, KEY_REF_EXAMPLE, idem), { headers: keyed(idem), ...rest }),
+  body: { keyType: 'CPF', key: PAYEE_CPF, amount, keyRef: fromProviderState('${keyRef}', KEY_REF_EXAMPLE) } as unknown as Case['body'],
+});
+
 const CASES: Case[] = [
   login('customer', 'login de cliente', 'cliente com senha', customerLogin, ok(opened('CUSTOMER')), asCustomer, { expected: { profile: 'CUSTOMER', passwordChangeRequired: false } }),
   login('customer', 'login de cliente recusado', 'cliente com outra senha', customerLogin, problem(401, 'AUTH_INVALID_CREDENTIALS'), asCustomer, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
@@ -369,6 +388,33 @@ const CASES: Case[] = [
     (api) => api.customerPixKeys(WORKSPACE, CUSTOMER), { expected: [{ id: KEY_CPF, type: 'CPF', value: CONTRACT_CPF }] }),
   read('chaves de cliente de fora da turma', 'sessão de facilitador', `${customerPath}/${CUSTOMER_ELSEWHERE}/pix-keys`, problem(404, 'RESOURCE_NOT_FOUND'),
     (api) => api.customerPixKeys(WORKSPACE, CUSTOMER_ELSEWHERE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  previewCase('prévia de PIX', 'sessão de cliente com saldo e chave de destinatário', PAYEE_CPF, ok({
+    keyType: 'CPF', keyRef: regex(`^${UUID}$`, KEY_REF_EXAMPLE), amount: '10.00', currency: 'BRL', recipient: pixRecipient,
+  }), { expected: { keyType: 'CPF', keyRef: KEY_REF_EXAMPLE, amount: '10.00', recipient: { name: 'Pessoa Recebedora', document: '***.602.380-**' } } }),
+  previewCase('prévia de PIX para chave inexistente', 'sessão de cliente com saldo e chave de destinatário', '52998224725', problem(404, 'PIX_KEY_NOT_FOUND'), { error: { code: 'PIX_KEY_NOT_FOUND' } }),
+  previewCase('prévia de PIX para a própria chave', 'sessão de cliente com cadastro aprovado e chaves', CONTRACT_CPF, problem(422, 'PIX_SELF_TRANSFER_NOT_ALLOWED'), { error: { code: 'PIX_SELF_TRANSFER_NOT_ALLOWED' } }),
+  previewCase('prévia de PIX com conta bloqueada', 'sessão de cliente com conta bloqueada e chave', PAYEE_CPF, problem(409, 'ACCOUNT_BLOCKED'), { error: { code: 'ACCOUNT_BLOCKED' } }),
+  confirmCase('confirmar PIX', 'sessão de cliente com saldo e chave de destinatário', '1.00', 'chave-contrato-pix-pagamento-1', {
+    status: 201, headers: json, body: pixPaymentBody('COMPLETED', null, '1.00'),
+  }, { expected: { replayed: false, payment: { status: 'COMPLETED', amount: '1.00' } } }),
+  confirmCase('confirmar PIX sem saldo', 'sessão de cliente com saldo e chave de destinatário', '999999.00', 'chave-contrato-pix-sem-saldo', {
+    status: 201, headers: json, body: pixPaymentBody('REJECTED', 'INSUFFICIENT_FUNDS', '999999.00'),
+  }, { expected: { replayed: false, payment: { status: 'REJECTED', rejectionReason: 'INSUFFICIENT_FUNDS' } } }),
+  confirmCase('repetir confirmação de PIX', 'sessão de cliente com PIX já confirmado', '2.00', REUSED_PAYMENT_KEY, {
+    status: 200, headers: json, body: pixPaymentBody('COMPLETED', null, '2.00'),
+  }, { expected: { replayed: true, payment: { status: 'COMPLETED', amount: '2.00' } } }),
+  confirmCase('confirmação de PIX com chave usada para outro conteúdo', 'sessão de cliente com PIX já confirmado', '3.00', REUSED_PAYMENT_KEY, problem(409, 'IDEMPOTENCY_CONFLICT'), { error: { code: 'IDEMPOTENCY_CONFLICT' } }),
+  read('histórico de PIX filtrado', 'sessão de cliente com PIX já confirmado', PIX_PAYMENTS, ok({ items: eachLike(pixPaymentBody('COMPLETED', null, '2.00')), nextCursor: null }),
+    (api) => api.pixPayments('', { status: 'COMPLETED', from: '2026-01-01', to: '' }), { query: { status: 'COMPLETED', from: '2026-01-01' }, expected: { items: [{ status: 'COMPLETED' }], next: null } }),
+  read('histórico de PIX vazio', 'sessão de cliente sem cadastro aprovado', PIX_PAYMENTS, ok({ items: [], nextCursor: null }), (api) => api.pixPayments('', { status: '', from: '', to: '' }), { expected: { items: [], next: null } }),
+  {
+    ...read('comprovante de PIX', 'sessão de cliente com PIX já confirmado', `${PIX_PAYMENTS}/${PAYMENT_EXAMPLE}`, ok(pixPaymentBody('COMPLETED', null, '2.00')), (api) => api.pixPayment(PAYMENT_EXAMPLE), {
+      expected: { paymentId: PAYMENT_EXAMPLE, status: 'COMPLETED' },
+    }),
+    pathMatcher: fromProviderState(`${PIX_PAYMENTS}/\${paymentId}`, `${PIX_PAYMENTS}/${PAYMENT_EXAMPLE}`),
+  },
+  read('comprovante de PIX alheio', 'sessão de cliente com conta e extrato', `${PIX_PAYMENTS}/${PAYMENT_ABSENT}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.pixPayment(PAYMENT_ABSENT), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  read('extrato com período', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(STATEMENT_CURSOR)), (api) => api.ownStatement('', { from: '2000-01-01', to: '' }), { query: { from: '2000-01-01' }, expected: { next: STATEMENT_CURSOR } }),
   read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 ];
 

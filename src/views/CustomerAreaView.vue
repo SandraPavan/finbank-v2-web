@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue';
-import type { OwnAccount } from '../api/api';
+import type { OwnAccount, Period } from '../api/api';
 import { ApiError } from '../api/http';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import StatementSection from '../components/StatementSection.vue';
@@ -14,7 +14,7 @@ const handle = useProblemHandler();
 const account = shallowRef<OwnAccount | null>(null);
 const missing = ref(false);
 const accountProblem = ref<Problem | null>(null);
-const statementPage = (cursor: string) => session.api.ownStatement(cursor);
+const statementPage = (cursor: string, period: Period) => session.api.ownStatement(cursor, period);
 let alive = true;
 
 // O extrato só é pedido depois da conta (o componente monta quando ela existe).
@@ -54,8 +54,12 @@ onUnmounted(() => {
         <dt>Situação</dt>
         <dd data-testid="account-status">{{ account.status === 'ACTIVE' ? 'Ativa' : 'Bloqueada' }}</dd>
       </dl>
-      <p><RouterLink :to="{ name: 'pix-keys' }" data-testid="pix-keys-link">Minhas chaves PIX</RouterLink></p>
+      <p class="actions">
+        <RouterLink :to="{ name: 'pix-payment' }" data-testid="pix-payment-link">Fazer PIX</RouterLink>
+        <RouterLink :to="{ name: 'pix-history' }" data-testid="pix-history-link">Histórico PIX</RouterLink>
+        <RouterLink :to="{ name: 'pix-keys' }" data-testid="pix-keys-link">Minhas chaves PIX</RouterLink>
+      </p>
     </template>
   </section>
-  <StatementSection v-if="account !== null" :fetch-page="statementPage" />
+  <StatementSection v-if="account !== null" :fetch-page="statementPage" filterable />
 </template>

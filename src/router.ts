@@ -14,7 +14,10 @@ import MessageView from './views/MessageView.vue';
 import OnboardingRequestsView from './views/OnboardingRequestsView.vue';
 import OnboardingStatusView from './views/OnboardingStatusView.vue';
 import OnboardingView from './views/OnboardingView.vue';
+import PixHistoryView from './views/PixHistoryView.vue';
 import PixKeysView from './views/PixKeysView.vue';
+import PixPaymentView from './views/PixPaymentView.vue';
+import PixReceiptView from './views/PixReceiptView.vue';
 import RecoveryView from './views/RecoveryView.vue';
 import WorkspaceLayout from './views/WorkspaceLayout.vue';
 import WorkspacePreparationView from './views/WorkspacePreparationView.vue';
@@ -37,6 +40,9 @@ export const ROUTES: RouteRecordRaw[] = [
   { path: '/facilitador', name: 'facilitator-login', component: FacilitatorLoginView, meta: { title: 'Entrar como facilitador' } },
   { path: '/inicio', name: 'customer-area', component: CustomerAreaView, meta: { title: 'Sua conta', access: 'CUSTOMER' } },
   { path: '/inicio/chaves', name: 'pix-keys', component: PixKeysView, meta: { title: 'Chaves PIX', access: 'CUSTOMER' } },
+  { path: '/inicio/pix', name: 'pix-payment', component: PixPaymentView, meta: { title: 'Fazer PIX', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/historico', name: 'pix-history', component: PixHistoryView, meta: { title: 'Histórico PIX', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/:paymentId', name: 'pix-receipt', component: PixReceiptView, props: true, meta: { title: 'Comprovante de PIX', access: 'CUSTOMER' } },
   { path: '/facilitador/workspaces/nova', name: 'workspace-preparation', component: WorkspacePreparationView, meta: { title: 'Preparar nova turma', access: 'FACILITATOR' } },
   { path: '/facilitador/workspaces', name: 'workspaces', component: WorkspacesView, meta: { title: 'Workspaces', access: 'FACILITATOR' } },
   {
