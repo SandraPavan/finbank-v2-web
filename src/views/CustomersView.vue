@@ -4,6 +4,7 @@ import type { Customer, IssuedCredential } from '../api/api';
 import ModalDialog from '../components/ModalDialog.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import { useSession } from '../session/session';
+import { rememberCustomer } from '../support/customer-labels';
 import { when } from '../support/dates';
 import { usePages } from '../support/pages';
 import { type Problem, useProblemHandler } from '../support/problems';
@@ -11,7 +12,14 @@ import { type Problem, useProblemHandler } from '../support/problems';
 const props = defineProps<{ workspaceId: string }>();
 const session = useSession();
 const handle = useProblemHandler();
-const { items, more, loaded, problem, busy, loadMore } = usePages((offset) => session.api.customers(props.workspaceId, offset));
+const { items, more, loaded, problem, busy, loadMore } = usePages(async (offset) => {
+  const page = await session.api.customers(props.workspaceId, offset);
+  // A página da conta não recebe o e-mail da API: guardado só em memória.
+  for (const customer of page.items) {
+    rememberCustomer(props.workspaceId, customer.customerId, customer.email);
+  }
+  return page;
+});
 
 /** Estados alterados nesta tela, por cliente. */
 const changed = ref<Record<string, Customer['status']>>({});
@@ -125,6 +133,9 @@ async function copy(): Promise<void> {
             <button type="button" class="secondary" data-testid="toggle-status" @click="toggle(customer)">
               {{ statusOf(customer) === 'ACTIVE' ? 'Desativar' : 'Reativar' }}<span class="sr-only"> {{ customer.email }}</span>
             </button>
+            <RouterLink :to="{ name: 'customer-account', params: { workspaceId, customerId: customer.customerId } }" data-testid="customer-account-link">
+              Ver conta<span class="sr-only"> de {{ customer.email }}</span>
+            </RouterLink>
             <button type="button" class="secondary" data-testid="issue-credential" @click="ask('reset', customer)">
               Emitir credencial temporária<span class="sr-only"> para {{ customer.email }}</span>
             </button>

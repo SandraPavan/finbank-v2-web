@@ -133,6 +133,22 @@ const requestItem = {
 const decide = (name: string, state: string, requestId: string, decision: 'approve' | 'reject', response: Case['response'], rest: Partial<Case>): Case =>
   write(name, state, `${ws(WORKSPACE)}/onboarding-requests/${requestId}/${decision}`, response, (api) => api.decideOnboarding(WORKSPACE, requestId, decision), rest);
 
+// Conta do cliente pelo facilitador.
+const CUSTOMER_WITHOUT_ACCOUNT = '55555555-5555-4555-8555-555555555555';
+const WS_ACCOUNT_ARCHIVED = '9a000000-0000-4000-8000-000000000007';
+const CUSTOMER_ARCHIVED = '9c000000-0000-4000-8000-000000000001';
+const CREDIT_JUSTIFICATION = 'Saldo inicial do contrato';
+const BLOCK_JUSTIFICATION = 'Uso fora do combinado';
+const accountOf = (workspaceId: string, customerId: string) => `${ws(workspaceId)}/customers/${customerId}/account`;
+const accountState = (status: 'ACTIVE' | 'BLOCKED') => ok({
+  workspaceId: regex(`^${UUID}$`, WORKSPACE), customerId: regex(`^${UUID}$`, CUSTOMER), accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status,
+});
+const keyed = (key: string) => ({ ...jsonRequest, ...sessionCookie, ...csrf, 'Idempotency-Key': regex('^[A-Za-z0-9_-]{8,128}$', key) });
+const creditCase = (name: string, state: string, customerId: string, amount: string, key: string, response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, state, `${accountOf(WORKSPACE, customerId)}/educational-credits`, response, (api) => api.creditCustomer(WORKSPACE, customerId, amount, CREDIT_JUSTIFICATION, key), {
+    body: { amount, justification: CREDIT_JUSTIFICATION }, headers: keyed(key), ...rest,
+  });
+
 // Conta e extrato do cliente.
 const ACCOUNT = `${A}/accounts/me`;
 const STATEMENT = `${A}/accounts/me/statement`;
@@ -233,6 +249,30 @@ const CASES: Case[] = [
   decide('rejeitar solicitação', 'sessão de facilitador com solicitação pendente', R_REJECT, 'reject', ok({ workspaceId: WORKSPACE, requestId: R_REJECT, status: 'REJECTED' }), { expected: 'REJECTED' }),
   decide('aprovar solicitação já decidida', 'sessão de facilitador com solicitação já decidida', R_DECIDED, 'approve', problem(409, 'ONBOARDING_ALREADY_DECIDED'), { error: { code: 'ONBOARDING_ALREADY_DECIDED' } }),
   decide('aprovar com e-mail já usado', 'sessão de facilitador com solicitação de e-mail já usado', R_TAKEN, 'approve', problem(409, 'ONBOARDING_DUPLICATE'), { error: { code: 'ONBOARDING_DUPLICATE' } }),
+  read('conta do cliente pelo facilitador', 'sessão de facilitador com conta do cliente e histórico', accountOf(WORKSPACE, CUSTOMER), ok({
+    workspaceId: WORKSPACE, customerId: CUSTOMER, accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), balance: money('45.00'),
+    history: eachLike({
+      fromStatus: regex('^(ACTIVE|BLOCKED)$', 'BLOCKED'), toStatus: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), justification: string('Liberada após conversa'),
+      changedBy: regex(`^${UUID}$`, FACILITATOR), changedAt: regex(ISO, '2026-11-29T12:00:00.000Z'),
+    }),
+  }), (api) => api.customerAccount(WORKSPACE, CUSTOMER), { expected: { status: 'ACTIVE', balance: '45.00', history: [{ fromStatus: 'BLOCKED', toStatus: 'ACTIVE', justification: 'Liberada após conversa' }] } }),
+  read('extrato do cliente pelo facilitador', 'sessão de facilitador com conta do cliente e histórico', `${accountOf(WORKSPACE, CUSTOMER)}/statement`, statementPage(string(STATEMENT_CURSOR)), (api) => api.customerStatement(WORKSPACE, CUSTOMER, ''), { expected: { next: STATEMENT_CURSOR } }),
+  read('conta de cliente sem conta', 'sessão de facilitador', accountOf(WORKSPACE, CUSTOMER_WITHOUT_ACCOUNT), problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.customerAccount(WORKSPACE, CUSTOMER_WITHOUT_ACCOUNT), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  write('bloquear conta', 'sessão de facilitador com conta do cliente ativa', `${accountOf(WORKSPACE, CUSTOMER)}/block`, accountState('BLOCKED'), (api) => api.setAccountStatus(WORKSPACE, CUSTOMER, 'BLOCKED', BLOCK_JUSTIFICATION), { body: { justification: BLOCK_JUSTIFICATION }, expected: 'BLOCKED' }),
+  write('desbloquear conta', 'sessão de facilitador com conta do cliente bloqueada', `${accountOf(WORKSPACE, CUSTOMER)}/unblock`, accountState('ACTIVE'), (api) => api.setAccountStatus(WORKSPACE, CUSTOMER, 'ACTIVE', BLOCK_JUSTIFICATION), { body: { justification: BLOCK_JUSTIFICATION }, expected: 'ACTIVE' }),
+  write('bloquear com justificativa inválida', 'sessão de facilitador com conta do cliente ativa', `${accountOf(WORKSPACE, CUSTOMER)}/block`, fieldProblem(400, 'VALIDATION_ERROR', ['justification']), (api) => api.setAccountStatus(WORKSPACE, CUSTOMER, 'BLOCKED', 'curta'), { body: { justification: 'curta' }, error: { code: 'VALIDATION_ERROR', fields: ['justification'] } }),
+  write('bloquear em turma arquivada', 'sessão de facilitador com conta em turma arquivada', `${accountOf(WS_ACCOUNT_ARCHIVED, CUSTOMER_ARCHIVED)}/block`, problem(409, 'WORKSPACE_ARCHIVED'), (api) => api.setAccountStatus(WS_ACCOUNT_ARCHIVED, CUSTOMER_ARCHIVED, 'BLOCKED', BLOCK_JUSTIFICATION), { body: { justification: BLOCK_JUSTIFICATION }, error: { code: 'WORKSPACE_ARCHIVED' } }),
+  creditCase('conceder crédito', 'sessão de facilitador com conta do cliente ativa', CUSTOMER, '150.07', 'chave-contrato-credito-1', {
+    status: 201, headers: json,
+    body: {
+      creditId: regex(`^${UUID}$`, '77777777-7777-4777-8777-777777777771'), operationId: regex(`^${UUID}$`, '88888888-8888-4888-8888-888888888881'), workspaceId: WORKSPACE, customerId: CUSTOMER,
+      accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), amount: '150.07', replayed: false,
+    },
+  }, { expected: { amount: '150.07', replayed: false } }),
+  creditCase('crédito acima do limite', 'sessão de facilitador com conta do cliente ativa', CUSTOMER, '1000.01', 'chave-contrato-limite-1', problem(422, 'CREDIT_LIMIT_EXCEEDED'), { error: { code: 'CREDIT_LIMIT_EXCEEDED' } }),
+  creditCase('crédito em conta bloqueada', 'sessão de facilitador com conta do cliente bloqueada', CUSTOMER, '10.00', 'chave-contrato-bloqueada-1', problem(409, 'ACCOUNT_BLOCKED'), { error: { code: 'ACCOUNT_BLOCKED' } }),
+  creditCase('crédito com chave usada para outro conteúdo', 'sessão de facilitador com chave de crédito já usada', CUSTOMER, '150.07', 'chave-contrato-repetida-1', problem(409, 'IDEMPOTENCY_CONFLICT'), { error: { code: 'IDEMPOTENCY_CONFLICT' } }),
+  creditCase('crédito para cliente sem conta', 'sessão de facilitador', CUSTOMER_WITHOUT_ACCOUNT, '10.00', 'chave-contrato-sem-conta-1', problem(404, 'RESOURCE_NOT_FOUND'), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 ];
 

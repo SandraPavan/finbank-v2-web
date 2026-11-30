@@ -1,6 +1,7 @@
 import { type InjectionKey, inject, reactive, readonly } from 'vue';
 import type { Api, Profile, SessionInfo } from '../api/api';
 import { ApiError } from '../api/http';
+import { forgetCustomers } from '../support/customer-labels';
 import { TEXTS } from '../texts';
 
 export type SessionStatus = 'unknown' | 'anonymous' | 'restricted' | 'active';
@@ -45,6 +46,7 @@ export class Session {
   }
 
   leave(notice: string | null = null): void {
+    forgetCustomers();
     this.writable.status = 'anonymous';
     this.writable.profile = null;
     this.writable.notice = notice;

@@ -21,3 +21,20 @@ export function formatBRL(value: string): string {
   }
   return `R$ ${groups.join('.')},${cents}`;
 }
+
+/** Valor digitado: inteiros (até nove dígitos) e até duas casas, com vírgula ou ponto; sem separador de milhar. */
+const TYPED = /^([0-9]{1,9})(?:[.,]([0-9]{1,2}))?$/;
+
+/**
+ * Normaliza o valor digitado para o texto do contrato (`150,5` → `150.50`), só por manipulação de texto.
+ * Devolve null se o formato não serve ou se o valor é zero.
+ */
+export function parseAmount(typed: string): string | null {
+  const match = TYPED.exec(typed.trim());
+  if (match === null) {
+    return null;
+  }
+  const reais = (match[1] ?? '').replace(/^0+(?=[0-9])/, '');
+  const cents = (match[2] ?? '').padEnd(2, '0');
+  return reais === '0' && cents === '00' ? null : `${reais}.${cents}`;
+}

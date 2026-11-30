@@ -4,6 +4,7 @@ import { homeOf } from './support/home';
 import type { Session } from './session/session';
 import { TEXTS } from './texts';
 import ChangePasswordView from './views/ChangePasswordView.vue';
+import CustomerAccountView from './views/CustomerAccountView.vue';
 import CustomerAreaView from './views/CustomerAreaView.vue';
 import CustomerLoginView from './views/CustomerLoginView.vue';
 import CustomersView from './views/CustomersView.vue';
@@ -39,6 +40,7 @@ export const ROUTES: RouteRecordRaw[] = [
     meta: { title: 'Turma', access: 'FACILITATOR' },
     children: [
       { path: '', name: 'customers', component: CustomersView, props: true, meta: { title: 'Clientes' } },
+      { path: 'clientes/:customerId', name: 'customer-account', component: CustomerAccountView, props: true, meta: { title: 'Conta do cliente' } },
       { path: 'solicitacoes', name: 'onboarding-requests', component: OnboardingRequestsView, props: true, meta: { title: 'Solicitações' } },
       { path: 'configuracoes', name: 'workspace-settings', component: WorkspaceSettingsView, props: true, meta: { title: 'Configurações da turma' } },
     ],

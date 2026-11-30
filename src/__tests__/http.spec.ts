@@ -263,3 +263,51 @@ describe('turma e solicitações', () => {
     expect((await failure(s.api.decideOnboarding('w1', 'r1', 'approve'))).code).toBe('UNEXPECTED_RESPONSE');
   });
 });
+
+describe('conta do cliente pelo facilitador', () => {
+  const ACCOUNT_BODY = {
+    workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93',
+    history: [{ fromStatus: 'ACTIVE', toStatus: 'BLOCKED', justification: 'Motivo do bloqueio', changedBy: 'f1', changedAt: '2026-11-29T12:00:00.000Z' }],
+  };
+
+  it('conta com saldo em texto e histórico', async () => {
+    const s = setup({ 'GET /facilitator/workspaces/w1/customers/c1/account': { body: ACCOUNT_BODY } });
+    expect(await s.api.customerAccount('w1', 'c1')).toEqual({
+      accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93',
+      history: [{ fromStatus: 'ACTIVE', toStatus: 'BLOCKED', justification: 'Motivo do bloqueio', changedAt: '2026-11-29T12:00:00.000Z' }],
+    });
+  });
+
+  it.each([{ ...ACCOUNT_BODY, balance: 1 }, { ...ACCOUNT_BODY, history: {} }, { ...ACCOUNT_BODY, history: [{ ...ACCOUNT_BODY.history[0], toStatus: 'CLOSED' }] }])(
+    'conta fora do contrato: %j',
+    async (body) => {
+      const s = setup({ 'GET /facilitator/workspaces/w1/customers/c1/account': { body } });
+      expect((await failure(s.api.customerAccount('w1', 'c1'))).code).toBe('UNEXPECTED_RESPONSE');
+    },
+  );
+
+  it('bloqueio envia a justificativa com token', async () => {
+    const s = setup({ 'POST /facilitator/workspaces/w1/customers/c1/account/block': { body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'BLOCKED' } } });
+    expect(await s.api.setAccountStatus('w1', 'c1', 'BLOCKED', 'Motivo do bloqueio')).toBe('BLOCKED');
+    expect(s.calls.at(-1)).toMatchObject({ body: { justification: 'Motivo do bloqueio' }, token: TOKEN });
+  });
+
+  it('crédito envia valor em texto, justificativa e a chave no cabeçalho', async () => {
+    const s = setup({ 'POST /facilitator/workspaces/w1/customers/c1/account/educational-credits': { status: 201, body: { creditId: 'k', operationId: 'o', workspaceId: 'w1', customerId: 'c1', accountId: 'a1', amount: '150.07', replayed: false } } });
+    expect(await s.api.creditCustomer('w1', 'c1', '150.07', 'Saldo inicial do exercício', 'chave_intencao-1')).toEqual({ amount: '150.07', replayed: false });
+    const [, init] = (s.send as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls.at(-1) ?? [];
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('chave_intencao-1');
+    expect(s.calls.at(-1)?.body).toEqual({ amount: '150.07', justification: 'Saldo inicial do exercício' });
+  });
+
+  it.each(['curta', 'com espaço aqui', 'x'.repeat(129), 'acentuação'])('chave fora do formato não é enviada: %j', async (key) => {
+    const s = setup({});
+    await expect(s.api.creditCustomer('w1', 'c1', '1.00', 'Justificativa ok', key)).rejects.toThrow(TypeError);
+    expect(s.calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it.each([{ amount: 150.07, replayed: false }, { amount: '150.07', replayed: 'não' }])('crédito fora do contrato: %j', async (extra) => {
+    const s = setup({ 'POST /facilitator/workspaces/w1/customers/c1/account/educational-credits': { status: 201, body: { creditId: 'k', ...extra } } });
+    expect((await failure(s.api.creditCustomer('w1', 'c1', '1.00', 'Justificativa ok', 'chave_intencao-1'))).code).toBe('UNEXPECTED_RESPONSE');
+  });
+});

@@ -4,6 +4,7 @@ import type { WorkspaceDetail } from '../api/api';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import { useSession } from '../session/session';
 import { type Problem, useProblemHandler } from '../support/problems';
+import { useRoute } from 'vue-router';
 import { WORKSPACE } from '../support/workspace';
 
 const props = defineProps<{ workspaceId: string }>();
@@ -22,6 +23,9 @@ provide(WORKSPACE, {
   },
 });
 
+const route = useRoute();
+/** A conta de um cliente pertence à página de clientes no menu. */
+const customersCurrent = computed(() => route.name === 'customers' || route.name === 'customer-account');
 const label = computed(() => (workspace.value?.alias ? `Turma ${workspace.value.alias}` : 'Turma sem código'));
 
 onMounted(async () => {
@@ -46,7 +50,7 @@ onUnmounted(() => {
     <nav v-if="workspace !== null" class="workspace-menu" :aria-label="label" data-testid="workspace-menu">
       <p class="brand" data-testid="alias">{{ label }}</p>
       <ul class="links">
-        <li><RouterLink :to="{ name: 'customers', params: { workspaceId } }" data-testid="menu-customers">Clientes</RouterLink></li>
+        <li><RouterLink :to="{ name: 'customers', params: { workspaceId } }" data-testid="menu-customers" :aria-current="customersCurrent ? 'page' : undefined">Clientes</RouterLink></li>
         <li><RouterLink :to="{ name: 'onboarding-requests', params: { workspaceId } }" data-testid="menu-requests">Solicitações</RouterLink></li>
         <li><RouterLink :to="{ name: 'workspace-settings', params: { workspaceId } }" data-testid="menu-settings">Configurações da turma</RouterLink></li>
       </ul>

@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils';
 import { createMemoryHistory } from 'vue-router';
 import { afterEach, vi } from 'vitest';
 import { bootstrap } from '../bootstrap';
+import { forgetCustomers } from '../support/customer-labels';
 
 enableAutoUnmount(afterEach);
 
@@ -18,6 +19,7 @@ export interface Call {
   readonly path: string;
   readonly body: unknown;
   readonly token: string | null;
+  readonly idempotencyKey: string | null;
 }
 
 export type Answer = { status?: number; body?: unknown; headers?: Record<string, string> } | 'network';
@@ -58,7 +60,7 @@ export function fakeApi(routes: Record<string, Answer | Answer[]>) {
     const path = String(input).replace('/api/v1', '');
     const method = init.method ?? 'GET';
     const headers = new Headers(init.headers);
-    calls.push({ method, path, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, token: headers.get('X-CSRF-Token') });
+    calls.push({ method, path, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, token: headers.get('X-CSRF-Token'), idempotencyKey: headers.get('Idempotency-Key') });
     const queue = queues.get(`${method} ${path}`);
     if (queue === undefined) {
       return Promise.reject(new Error(`não simulado: ${method} ${path}`));
@@ -75,6 +77,7 @@ export function fakeApi(routes: Record<string, Answer | Answer[]>) {
 
 const hosts: { unmount(): void }[] = [];
 afterEach(() => {
+  forgetCustomers();
   while (hosts.length > 0) {
     hosts.pop()?.unmount();
   }

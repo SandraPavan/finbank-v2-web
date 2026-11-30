@@ -59,6 +59,28 @@ export interface OnboardingRequestSummary {
   readonly decidedAt: string | null;
 }
 
+export interface StatusChange {
+  readonly fromStatus: AccountStatus;
+  readonly toStatus: AccountStatus;
+  readonly justification: string;
+  readonly changedAt: string;
+}
+
+/** Conta de um cliente vista pelo facilitador; saldo em texto, nunca convertido para número. */
+export interface CustomerAccount {
+  readonly accountId: string;
+  readonly status: AccountStatus;
+  readonly balance: string;
+  /** Do mais recente ao mais antigo. */
+  readonly history: readonly StatusChange[];
+}
+
+export interface EducationalCredit {
+  readonly amount: string;
+  /** A mesma chave e o mesmo conteúdo devolveram o crédito original. */
+  readonly replayed: boolean;
+}
+
 export interface Customer {
   readonly customerId: string;
   readonly email: string;
@@ -282,6 +304,35 @@ function statementItem(value: unknown): StatementItem {
   };
 }
 
+function statusChange(value: unknown): StatusChange {
+  const body = record(value);
+  return {
+    fromStatus: oneOf(body['fromStatus'], ['ACTIVE', 'BLOCKED']),
+    toStatus: oneOf(body['toStatus'], ['ACTIVE', 'BLOCKED']),
+    justification: text(body['justification']),
+    changedAt: instant(body['changedAt']),
+  };
+}
+
+function customerAccount(value: unknown): CustomerAccount {
+  const body = record(value);
+  const history = body['history'];
+  if (!Array.isArray(history)) {
+    throw new TypeError('histórico esperado');
+  }
+  return {
+    accountId: text(body['accountId']),
+    status: oneOf(body['status'], ['ACTIVE', 'BLOCKED']),
+    balance: money(body['balance']),
+    history: history.map(statusChange),
+  };
+}
+
+function educationalCredit(value: unknown): EducationalCredit {
+  const body = record(value);
+  return { amount: money(body['amount']), replayed: flag(body['replayed']) };
+}
+
 function statement(value: unknown): Page<StatementItem, string> {
   const { items, nextCursor } = record(value);
   if (!Array.isArray(items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
@@ -389,6 +440,26 @@ export class Api {
       }
       return { temporaryCredential: text(body['temporaryCredential']), expiresAt };
     });
+  }
+
+  customerAccount(workspaceId: string, customerId: string): Promise<CustomerAccount> {
+    return this.http.get(`${customerPath(workspaceId, customerId)}/account`, customerAccount);
+  }
+
+  /** O cursor é opaco: só repassado como a API o devolveu. */
+  customerStatement(workspaceId: string, customerId: string, cursor: string): Promise<Page<StatementItem, string>> {
+    const path = `${customerPath(workspaceId, customerId)}/account/statement`;
+    return this.http.get(cursor === FIRST_PAGE ? path : `${path}?cursor=${encodeURIComponent(cursor)}`, statement);
+  }
+
+  setAccountStatus(workspaceId: string, customerId: string, status: AccountStatus, justification: string): Promise<AccountStatus> {
+    const action = status === 'BLOCKED' ? 'block' : 'unblock';
+    return this.http.post(`${customerPath(workspaceId, customerId)}/account/${action}`, { justification }, (value) => oneOf(record(value)['status'], ['ACTIVE', 'BLOCKED']));
+  }
+
+  /** `amount` já normalizado (`150.07`); a chave identifica a intenção e se repete nas novas tentativas dela. */
+  creditCustomer(workspaceId: string, customerId: string, amount: string, justification: string, idempotencyKey: string): Promise<EducationalCredit> {
+    return this.http.post(`${customerPath(workspaceId, customerId)}/account/educational-credits`, { amount, justification }, educationalCredit, idempotencyKey);
   }
 
   /** O código de inscrição só vai quando preenchido; a API decide se é exigido. */

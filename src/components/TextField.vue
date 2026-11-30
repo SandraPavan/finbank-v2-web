@@ -5,7 +5,7 @@ const props = defineProps<{
   id: string;
   label: string;
   type?: 'text' | 'email' | 'password' | 'date' | 'tel';
-  inputmode?: 'numeric' | 'tel';
+  inputmode?: 'numeric' | 'tel' | 'decimal';
   autocomplete: string;
   error?: string | null;
   hint?: string;

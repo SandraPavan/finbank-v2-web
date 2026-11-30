@@ -26,7 +26,9 @@ export function checkA11y(): void {
 /** Nenhum segredo em URL, armazenamento, cookie legível, título ou console. */
 export function expectNoTraces(secrets: string[]): void {
   cy.window().then((win) => {
-    const places = JSON.stringify([win.location.href, { ...win.localStorage }, { ...win.sessionStorage }, win.document.cookie, win.document.title, win.history.state]);
+    // A URL também decodificada: um texto com espaço aparece codificado no endereço.
+    const href = win.location.href;
+    const places = JSON.stringify([href, decodeURIComponent(href.replace(/\+/g, ' ')), { ...win.localStorage }, { ...win.sessionStorage }, win.document.cookie, win.document.title, win.history.state]);
     for (const secret of secrets) {
       expect(places).not.to.contain(secret);
     }

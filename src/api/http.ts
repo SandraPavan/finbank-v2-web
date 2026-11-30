@@ -20,6 +20,7 @@ export const UNEXPECTED = 'UNEXPECTED_RESPONSE';
 const SAFE_CODE = /^[A-Z_]{3,60}$/;
 const SAFE_CORRELATION = /^[A-Za-z0-9._-]{8,64}$/;
 const SAFE_FIELD = /^[a-zA-Z]{1,40}$/;
+export const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,128}$/;
 const GATEWAY = new Set([502, 503, 504]);
 
 export type Parser<T> = (value: unknown) => T;
@@ -50,8 +51,12 @@ export class Http {
     return this.call('GET', path, undefined, parse);
   }
 
-  post<T>(path: string, body: Body | undefined, parse: Parser<T>): Promise<T> {
-    return this.write('POST', path, body, parse);
+  /** `idempotencyKey` só no formato do contrato; a mesma chave repete a mesma intenção. */
+  post<T>(path: string, body: Body | undefined, parse: Parser<T>, idempotencyKey?: string): Promise<T> {
+    if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY.test(idempotencyKey)) {
+      return Promise.reject(new TypeError('chave de idempotência inválida'));
+    }
+    return this.write('POST', path, body, parse, idempotencyKey === undefined ? {} : { 'Idempotency-Key': idempotencyKey });
   }
 
   patch<T>(path: string, body: Body, parse: Parser<T>): Promise<T> {
@@ -63,12 +68,12 @@ export class Http {
   }
 
   /** Escrita com o token do contexto; recusa CSRF renova o token, mas nada é reenviado. */
-  private async write<T>(method: WriteMethod, path: string, body: Body | undefined, parse: Parser<T>): Promise<T> {
+  private async write<T>(method: WriteMethod, path: string, body: Body | undefined, parse: Parser<T>, extra: Record<string, string> = {}): Promise<T> {
     if (this.token === null) {
       await this.renewToken();
     }
     try {
-      return await this.call(method, path, body, parse);
+      return await this.call(method, path, body, parse, extra);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'CSRF_VALIDATION_FAILED') {
         this.token = null;
@@ -86,8 +91,8 @@ export class Http {
     await this.call('GET', '/auth/csrf', undefined, (value) => text(record(value)['csrfToken']));
   }
 
-  private async call<T>(method: 'GET' | WriteMethod, path: string, body: Body | undefined, parse: Parser<T>): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  private async call<T>(method: 'GET' | WriteMethod, path: string, body: Body | undefined, parse: Parser<T>, extra: Record<string, string> = {}): Promise<T> {
+    const headers: Record<string, string> = { ...extra, Accept: 'application/json' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
