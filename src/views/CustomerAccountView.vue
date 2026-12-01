@@ -206,9 +206,10 @@ async function credit(request: Extract<Pending, { kind: 'credit' }>): Promise<vo
       WORKSPACE_ARCHIVED: TEXTS.workspaceArchived,
       CREDIT_LIMIT_EXCEEDED: TEXTS.creditLimit,
       ACCOUNT_BLOCKED: TEXTS.creditBlocked,
+      INTEGRITY_HOLD: TEXTS.creditIntegrityHold,
       IDEMPOTENCY_CONFLICT: TEXTS.creditConflict,
     });
-    if (code === 'ACCOUNT_BLOCKED') {
+    if (code === 'ACCOUNT_BLOCKED' || code === 'INTEGRITY_HOLD') {
       await loadAccount();
     }
   }
@@ -262,6 +263,10 @@ const question = computed(() => {
         <dt>Situação</dt>
         <dd data-testid="account-status">{{ STATUS[account.status] }}</dd>
       </dl>
+      <p v-if="account.integrityHold" class="problem" role="status" data-testid="integrity-hold">
+        {{ TEXTS.integrityHoldAccount }}
+        <RouterLink :to="{ name: 'workspace-integrity', params: { workspaceId } }" data-testid="integrity-link">Ver integridade da turma</RouterLink>
+      </p>
     </section>
 
     <section aria-labelledby="history-heading">
@@ -291,7 +296,7 @@ const question = computed(() => {
       </form>
     </section>
 
-    <section v-if="writable && account.status === 'ACTIVE'" aria-labelledby="credit-heading">
+    <section v-if="writable && account.status === 'ACTIVE' && !account.integrityHold" aria-labelledby="credit-heading">
       <h2 id="credit-heading">Crédito educacional</h2>
       <ProblemMessage :problem="creditProblem" />
       <p v-if="creditNotice !== null" class="notice" role="status" data-testid="credit-notice">{{ creditNotice }}</p>
@@ -318,7 +323,7 @@ const question = computed(() => {
         <button type="submit" data-testid="credit">Conceder crédito</button>
       </form>
     </section>
-    <!-- Bloqueada: o crédito some da tela, mas a recusa da API continua tratada. -->
+    <!-- Bloqueada (pelo facilitador ou por integridade): o crédito some da tela, mas a recusa da API continua tratada. -->
     <div v-else-if="writable && creditProblem !== null" data-testid="credit-refused"><ProblemMessage :problem="creditProblem" /></div>
 
     <section aria-labelledby="customer-pix-keys-heading" data-testid="customer-pix-keys">

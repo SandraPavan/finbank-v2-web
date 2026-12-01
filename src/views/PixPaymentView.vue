@@ -51,6 +51,8 @@ watch([keyType, key, amountText], () => {
 });
 
 const blocked = computed(() => account.value?.status === 'BLOCKED');
+/** Bloqueio de integridade: o envio fica indisponível; a API continua sendo quem recusa. */
+const held = computed(() => account.value?.integrityHold === true);
 const codeOf = (error: unknown): string | null => (error instanceof ApiError ? error.code : null);
 const fieldsOf = (error: unknown): readonly string[] => (error instanceof ApiError ? error.fields : []);
 
@@ -166,8 +168,9 @@ function change(): void {
   <ProblemMessage :problem="loadProblem" />
   <p v-if="missing" data-testid="no-account">{{ TEXTS.noAccount }}</p>
   <p v-if="blocked" class="problem" role="status" data-testid="pix-payer-blocked">{{ TEXTS.pixPayerBlocked }}</p>
+  <p v-if="held" class="problem" role="status" data-testid="pix-integrity-hold">{{ TEXTS.integrityHoldCustomer }}</p>
 
-  <template v-if="account !== null && !blocked">
+  <template v-if="account !== null && !blocked && !held">
     <form data-testid="pix-form" novalidate @submit.prevent="ask">
       <fieldset :aria-invalid="typeError ? 'true' : undefined" aria-describedby="pix-type-error">
         <legend>Tipo de chave</legend>

@@ -21,6 +21,7 @@ import PixReceiptView from './views/PixReceiptView.vue';
 import RecoveryView from './views/RecoveryView.vue';
 import WorkspaceLayout from './views/WorkspaceLayout.vue';
 import WorkspacePreparationView from './views/WorkspacePreparationView.vue';
+import WorkspaceIntegrityView from './views/WorkspaceIntegrityView.vue';
 import WorkspaceSettingsView from './views/WorkspaceSettingsView.vue';
 import WorkspacesView from './views/WorkspacesView.vue';
 
@@ -53,6 +54,7 @@ export const ROUTES: RouteRecordRaw[] = [
       { path: 'clientes/:customerId', name: 'customer-account', component: CustomerAccountView, props: true, meta: { title: 'Conta do cliente' } },
       { path: 'solicitacoes', name: 'onboarding-requests', component: OnboardingRequestsView, props: true, meta: { title: 'Solicitações' } },
       { path: 'configuracoes', name: 'workspace-settings', component: WorkspaceSettingsView, props: true, meta: { title: 'Configurações da turma' } },
+      { path: 'integridade', name: 'workspace-integrity', component: WorkspaceIntegrityView, props: true, meta: { title: 'Integridade da turma' } },
     ],
   },
   { path: '/senha', name: 'change-password', component: ChangePasswordView, meta: { title: 'Trocar senha', access: 'ANY' } },

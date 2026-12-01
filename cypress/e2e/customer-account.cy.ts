@@ -12,7 +12,7 @@ const session = {
 };
 const api = (method: 'GET' | 'POST', path: string, reply: object) => cy.intercept(method, `/api/v1${path}`, reply);
 const account = (balance: string, status = 'ACTIVE', history: object[] = []) => ({
-  body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status, balance, history },
+  body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status, integrityHold: false, balance, history },
 });
 const entry = { entryId: 'e1', operationId: 'o1', type: 'EDUCATIONAL_CREDIT', modality: null, direction: 'CREDIT', amount: '150.07', status: 'COMPLETED', reversesOperationId: null, occurredAt: '2026-11-29T12:00:00.000Z' };
 

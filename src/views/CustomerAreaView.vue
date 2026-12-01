@@ -48,6 +48,7 @@ onUnmounted(() => {
     <p v-if="missing" data-testid="no-account">{{ TEXTS.noAccount }}</p>
     <template v-if="account !== null">
       <p v-if="account.status === 'BLOCKED'" class="problem" role="status" data-testid="account-blocked">{{ TEXTS.accountBlocked }}</p>
+      <p v-if="account.integrityHold" class="problem" role="status" data-testid="integrity-hold">{{ TEXTS.integrityHoldCustomer }}</p>
       <dl class="credential-data">
         <dt>Saldo disponível</dt>
         <dd class="balance" data-testid="balance">{{ formatBRL(account.balance) }}</dd>

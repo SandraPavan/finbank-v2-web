@@ -15,7 +15,7 @@ const PATH = '/facilitador/workspaces/w1/clientes/c1';
 const KEY = /^[A-Za-z0-9_-]{22}$/;
 
 const account = (balance: string, status = 'ACTIVE', history: unknown[] = []): Answer => ({
-  body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status, balance, history },
+  body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status, integrityHold: false, balance, history },
 });
 const change = (from: string, to: string, justification: string, at: string) => ({ fromStatus: from, toStatus: to, justification, changedBy: 'f1', changedAt: at });
 const page = (items: unknown[] = []): Answer => ({ body: { accountId: 'a1', items, nextCursor: null } });

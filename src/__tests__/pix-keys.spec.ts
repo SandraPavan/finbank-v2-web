@@ -18,7 +18,7 @@ const EMAIL = key('k2', 'EMAIL', 'ana@example.test');
 const PHONE = key('k3', 'PHONE', '+5511987654321');
 const RANDOM = key('k4', 'RANDOM', '3f2a6c1e-8b4d-4e2f-9a7c-1d2e3f4a5b6c');
 const list = (...items: unknown[]): Answer => ({ body: { items } });
-const ownAccount = (status = 'ACTIVE'): Answer => ({ body: { accountId: 'a1', status, balance: '0.00', currency: 'BRL' } });
+const ownAccount = (status = 'ACTIVE'): Answer => ({ body: { accountId: 'a1', status, integrityHold: false, balance: '0.00', currency: 'BRL' } });
 const created = (item: unknown, replayed = false): Answer => ({ status: replayed ? 200 : 201, body: item });
 const deleted = (item: Record<string, unknown>): Answer => ({ body: { ...item, status: 'DELETED', deletedAt: '2026-11-30T13:00:00.000Z' } });
 const routes = (extra: Record<string, Answer | Answer[]> = {}) => ({ ...CUSTOMER, [ACCOUNT]: ownAccount(), [LIST]: list(), ...extra });
@@ -258,7 +258,7 @@ describe('seção do facilitador', () => {
   const C = '/facilitator/workspaces/w1/customers/c1';
   const base = {
     ...FAC,
-    [`GET ${C}/account`]: { body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'ACTIVE', balance: '0.00', history: [] } },
+    [`GET ${C}/account`]: { body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '0.00', history: [] } },
     [`GET ${C}/account/statement`]: { body: { accountId: 'a1', items: [], nextCursor: null } },
   };
 

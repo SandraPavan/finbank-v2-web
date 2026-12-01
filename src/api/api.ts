@@ -1,5 +1,5 @@
 import { isBusinessDate } from '../support/business-date';
-import { isMoney } from '../support/money';
+import { isMoney, isSignedMoney } from '../support/money';
 import { type Http, oneOf, record, text } from './http';
 
 export type Profile = 'CUSTOMER' | 'FACILITATOR';
@@ -70,6 +70,8 @@ export interface StatusChange {
 export interface CustomerAccount {
   readonly accountId: string;
   readonly status: AccountStatus;
+  /** Bloqueio de integridade ativo (conta ou turma); independe de `status`, que é o bloqueio pelo facilitador. */
+  readonly integrityHold: boolean;
   readonly balance: string;
   /** Do mais recente ao mais antigo. */
   readonly history: readonly StatusChange[];
@@ -150,6 +152,8 @@ export type AccountStatus = 'ACTIVE' | 'BLOCKED';
 export interface OwnAccount {
   readonly accountId: string;
   readonly status: AccountStatus;
+  /** Movimentações suspensas por bloqueio de integridade; a API não manda o detalhe. */
+  readonly integrityHold: boolean;
   /** Reais com duas casas, em texto: nunca convertido para número. */
   readonly balance: string;
 }
@@ -195,7 +199,7 @@ export const NO_PERIOD: Period = Object.freeze({ from: '', to: '' });
 
 export const PIX_PAYMENT_STATUSES = ['COMPLETED', 'REJECTED'] as const;
 export type PixPaymentStatus = (typeof PIX_PAYMENT_STATUSES)[number];
-export const REJECTION_REASONS = ['RECIPIENT_CHANGED', 'SELF_TRANSFER', 'RECIPIENT_UNAVAILABLE', 'PAYER_ACCOUNT_BLOCKED', 'INSUFFICIENT_FUNDS'] as const;
+export const REJECTION_REASONS = ['RECIPIENT_CHANGED', 'SELF_TRANSFER', 'RECIPIENT_UNAVAILABLE', 'PAYER_ACCOUNT_BLOCKED', 'INSUFFICIENT_FUNDS', 'INTEGRITY_HOLD'] as const;
 export type RejectionReason = (typeof REJECTION_REASONS)[number];
 
 /** Destinatário como a API apresenta: nome (ou e-mail mascarado) e CPF mascarado, quando houver. */
@@ -232,6 +236,61 @@ export interface PixHistoryFilter extends Period {
   /** Vazio = todos. */
   readonly status: PixPaymentStatus | '';
 }
+
+/** Divergência como a API apresenta: valores em reais com sinal, em texto; contas técnicas sem cliente. */
+export type Divergence =
+  | {
+      readonly type: 'BALANCE_MISMATCH';
+      readonly accountId: string;
+      readonly customerId: string | null;
+      readonly recorded: string;
+      readonly ledger: string;
+      readonly difference: string;
+    }
+  | {
+      readonly type: 'UNBALANCED_OPERATION';
+      readonly operationId: string;
+      readonly entryCount: number;
+      readonly sum: string;
+      readonly accounts: readonly { readonly accountId: string; readonly customerId: string | null }[];
+    }
+  | { readonly type: 'WORKSPACE_TOTAL_NONZERO'; readonly total: string };
+
+export type DivergenceType = Divergence['type'];
+
+export interface ReconciliationRun {
+  readonly runId: string;
+  readonly purpose: 'CHECK' | 'RELEASE';
+  readonly triggeredBy: 'FACILITATOR' | 'OPERATOR';
+  readonly consistent: boolean;
+  readonly accountCount: number;
+  readonly operationCount: number;
+  readonly divergences: readonly Divergence[];
+  readonly createdAt: string;
+}
+
+export interface IntegrityHold {
+  readonly holdId: string;
+  readonly scope: 'ACCOUNT' | 'WORKSPACE';
+  readonly accountId: string | null;
+  readonly customerId: string | null;
+  readonly reason: DivergenceType;
+  readonly originRunId: string;
+  readonly createdAt: string;
+  readonly status: 'ACTIVE' | 'RELEASED';
+  readonly releasedAt: string | null;
+  readonly releaseRunId: string | null;
+  readonly releaseJustification: string | null;
+}
+
+export interface ReconciliationOutcome {
+  readonly run: ReconciliationRun;
+  /** Só os criados agora; um bloqueio já ativo não se repete. */
+  readonly createdHolds: readonly IntegrityHold[];
+}
+
+/** Vazio = ativos e encerrados. */
+export type HoldStatusFilter = 'ACTIVE' | 'RELEASED' | '';
 
 export interface IssuedCredential {
   readonly temporaryCredential: string;
@@ -412,7 +471,12 @@ function onboardingResult(value: unknown): OnboardingResult {
 function ownAccount(value: unknown): OwnAccount {
   const body = record(value);
   oneOf(body['currency'], ['BRL']);
-  return { accountId: text(body['accountId']), status: oneOf(body['status'], ['ACTIVE', 'BLOCKED']), balance: money(body['balance']) };
+  return {
+    accountId: text(body['accountId']),
+    status: oneOf(body['status'], ['ACTIVE', 'BLOCKED']),
+    integrityHold: flag(body['integrityHold']),
+    balance: money(body['balance']),
+  };
 }
 
 function statementItem(value: unknown): StatementItem {
@@ -447,6 +511,7 @@ function customerAccount(value: unknown): CustomerAccount {
   return {
     accountId: text(body['accountId']),
     status: oneOf(body['status'], ['ACTIVE', 'BLOCKED']),
+    integrityHold: flag(body['integrityHold']),
     balance: money(body['balance']),
     history: history.map(statusChange),
   };
@@ -535,6 +600,107 @@ function pixPayment(value: unknown): PixPayment {
     amount: money(body['amount']),
     recipient: body['recipient'] === null ? null : recipient(body['recipient']),
     createdAt: instant(body['createdAt']),
+  };
+}
+
+function signedMoney(value: unknown): string {
+  const amount = text(value);
+  if (!isSignedMoney(amount)) {
+    throw new TypeError('valor monetário esperado');
+  }
+  return amount;
+}
+
+const DIVERGENCE_TYPES = ['BALANCE_MISMATCH', 'UNBALANCED_OPERATION', 'WORKSPACE_TOTAL_NONZERO'] as const;
+
+function divergence(value: unknown): Divergence {
+  const body = record(value);
+  const type = oneOf(body['type'], DIVERGENCE_TYPES);
+  switch (type) {
+    case 'BALANCE_MISMATCH':
+      return {
+        type,
+        accountId: text(body['accountId']),
+        customerId: nullableText(body['customerId']),
+        recorded: signedMoney(body['recorded']),
+        ledger: signedMoney(body['ledger']),
+        difference: signedMoney(body['difference']),
+      };
+    case 'UNBALANCED_OPERATION': {
+      const accounts = body['accounts'];
+      if (!Array.isArray(accounts)) {
+        throw new TypeError('contas esperadas');
+      }
+      return {
+        type,
+        operationId: text(body['operationId']),
+        entryCount: integer(body['entryCount']),
+        sum: signedMoney(body['sum']),
+        accounts: accounts.map((item: unknown) => {
+          const account = record(item);
+          return { accountId: text(account['accountId']), customerId: nullableText(account['customerId']) };
+        }),
+      };
+    }
+    case 'WORKSPACE_TOTAL_NONZERO':
+      return { type, total: signedMoney(body['total']) };
+  }
+}
+
+function reconciliationRun(value: unknown): ReconciliationRun {
+  const body = record(value);
+  const divergences = body['divergences'];
+  if (!Array.isArray(divergences)) {
+    throw new TypeError('divergências esperadas');
+  }
+  const consistent = flag(body['consistent']);
+  if (consistent !== (divergences.length === 0)) {
+    throw new TypeError('resultado incoerente com as divergências');
+  }
+  return {
+    runId: text(body['runId']),
+    purpose: oneOf(body['purpose'], ['CHECK', 'RELEASE']),
+    triggeredBy: oneOf(body['triggeredBy'], ['FACILITATOR', 'OPERATOR']),
+    consistent,
+    accountCount: integer(body['accountCount']),
+    operationCount: integer(body['operationCount']),
+    divergences: divergences.map(divergence),
+    createdAt: instant(body['createdAt']),
+  };
+}
+
+function integrityHold(value: unknown): IntegrityHold {
+  const body = record(value);
+  const scope = oneOf(body['scope'], ['ACCOUNT', 'WORKSPACE']);
+  const status = oneOf(body['status'], ['ACTIVE', 'RELEASED']);
+  const accountId = nullableText(body['accountId']);
+  const releasedAt = body['releasedAt'] === null ? null : instant(body['releasedAt']);
+  if ((scope === 'ACCOUNT') !== (accountId !== null) || (status === 'RELEASED') !== (releasedAt !== null)) {
+    throw new TypeError('bloqueio incoerente');
+  }
+  return {
+    holdId: text(body['holdId']),
+    scope,
+    accountId,
+    customerId: nullableText(body['customerId']),
+    reason: oneOf(body['reason'], DIVERGENCE_TYPES),
+    originRunId: text(body['originRunId']),
+    createdAt: instant(body['createdAt']),
+    status,
+    releasedAt,
+    releaseRunId: nullableText(body['releaseRunId']),
+    releaseJustification: nullableText(body['releaseJustification']),
+  };
+}
+
+/** Página com cursor opaco: só repassado como a API o devolveu. */
+function cursorPage<T>(item: (value: unknown) => T): (value: unknown) => Page<T, string> {
+  return (value) => {
+    const { items, nextCursor } = record(value);
+    if (!Array.isArray(items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
+      throw new TypeError('página esperada');
+    }
+    return { items: items.map(item), next: nextCursor };
   };
 }
 
@@ -789,6 +955,28 @@ export class Api {
 
   pixPayment(paymentId: string): Promise<PixPayment> {
     return this.http.get(`/pix/payments/${segment(paymentId)}`, pixPayment);
+  }
+
+  /** Reconcilia a turma; repetir é seguro (não duplica bloqueio). Não há operação de liberação: é do operador. */
+  reconcile(workspaceId: string): Promise<ReconciliationOutcome> {
+    return this.http.post(`${workspacePath(workspaceId)}/reconciliations`, undefined, (value) => {
+      const body = record(value);
+      const holds = body['createdHolds'];
+      if (!Array.isArray(holds)) {
+        throw new TypeError('bloqueios esperados');
+      }
+      return { run: reconciliationRun(body['run']), createdHolds: holds.map(integrityHold) };
+    });
+  }
+
+  /** Execuções da turma, da mais recente para a mais antiga. */
+  reconciliations(workspaceId: string, cursor: string): Promise<Page<ReconciliationRun, string>> {
+    return this.http.get(`${workspacePath(workspaceId)}/reconciliations${query({ cursor })}`, cursorPage(reconciliationRun));
+  }
+
+  /** Bloqueios de integridade da turma, somente leitura. */
+  integrityHolds(workspaceId: string, status: HoldStatusFilter, cursor: string): Promise<Page<IntegrityHold, string>> {
+    return this.http.get(`${workspacePath(workspaceId)}/integrity-holds${query({ status, cursor })}`, cursorPage(integrityHold));
   }
 }
 

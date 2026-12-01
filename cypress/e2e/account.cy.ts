@@ -125,7 +125,7 @@ describe('abertura de conta', () => {
 describe('sua conta', () => {
   it('saldo, extrato com "Carregar mais" e conta bloqueada', () => {
     api('GET', '/auth/me', { body: session('CUSTOMER') });
-    api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93', currency: 'BRL' } });
+    api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'BLOCKED', integrityHold: false, balance: '90071992547409.93', currency: 'BRL' } });
     api('GET', '/accounts/me/statement', { body: { accountId: 'a1', items: Array.from({ length: 20 }, (_, i) => item(25 - i)), nextCursor: 's1.1.e6' } });
     api('GET', '/accounts/me/statement?cursor=s1.1.e6', {
       body: { accountId: 'a1', items: [item(5, { type: 'TRANSFER', modality: 'PIX_KEY', direction: 'DEBIT', amount: '10.50' }), item(4)], nextCursor: null },

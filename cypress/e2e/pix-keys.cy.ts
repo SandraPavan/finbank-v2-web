@@ -12,7 +12,7 @@ const api = (method: 'GET' | 'POST' | 'DELETE', path: string, reply: object) => 
 const key = (id: string, type: string, value: string) => ({ id, type, value, status: 'ACTIVE', createdAt: '2026-11-30T12:00:00.000Z', deletedAt: null });
 const CPF = key('k1', 'CPF', '52998224725');
 const RANDOM = key('k2', 'RANDOM', '3f2a6c1e-8b4d-4e2f-9a7c-1d2e3f4a5b6c');
-const account = (status = 'ACTIVE') => ({ body: { accountId: 'a1', status, balance: '0.00', currency: 'BRL' } });
+const account = (status = 'ACTIVE') => ({ body: { accountId: 'a1', status, integrityHold: false, balance: '0.00', currency: 'BRL' } });
 
 beforeEach(() => {
   api('GET', '/auth/csrf', { body: { csrfToken: TOKEN } });

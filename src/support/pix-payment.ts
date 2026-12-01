@@ -10,6 +10,7 @@ export const REJECTION_LABELS: Readonly<Record<RejectionReason, string>> = {
   PAYER_ACCOUNT_BLOCKED: 'sua conta está bloqueada',
   RECIPIENT_UNAVAILABLE: 'o destinatário não pode receber agora',
   SELF_TRANSFER: 'a chave é sua',
+  INTEGRITY_HOLD: 'movimentações suspensas para conferência',
 };
 
 export const KEY_HINTS: Readonly<Record<PixKeyType, string>> = {

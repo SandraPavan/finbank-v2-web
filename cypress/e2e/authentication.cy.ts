@@ -25,7 +25,7 @@ function workspaceA(): void {
 
 beforeEach(() => {
   api('GET', '/auth/csrf', { body: { csrfToken: TOKEN } });
-  api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'ACTIVE', balance: '0.00', currency: 'BRL' } });
+  api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '0.00', currency: 'BRL' } });
   api('GET', '/accounts/me/statement', { body: { accountId: 'a1', items: [], nextCursor: null } });
 });
 

@@ -1,8 +1,14 @@
 /** Valor monetário da API: reais com duas casas, em texto, sem sinal. */
 const MONEY = /^(0|[1-9][0-9]*)\.([0-9]{2})$/;
+/** Como MONEY, com sinal quando negativo (divergências da reconciliação). */
+const SIGNED_MONEY = /^-?(0|[1-9][0-9]*)\.([0-9]{2})$/;
 
 export function isMoney(value: string): boolean {
   return MONEY.test(value);
+}
+
+export function isSignedMoney(value: string): boolean {
+  return SIGNED_MONEY.test(value) && value !== '-0.00';
 }
 
 /**
@@ -20,6 +26,14 @@ export function formatBRL(value: string): string {
     groups.unshift(reais.slice(Math.max(0, end - 3), end));
   }
   return `R$ ${groups.join('.')},${cents}`;
+}
+
+/** Como `formatBRL`, aceitando o sinal negativo (`-0.07` → `-R$ 0,07`), também só por texto. */
+export function formatSignedBRL(value: string): string {
+  if (!isSignedMoney(value)) {
+    throw new TypeError('valor monetário esperado');
+  }
+  return value.startsWith('-') ? `-${formatBRL(value.slice(1))}` : formatBRL(value);
 }
 
 /** Valor digitado: inteiros (até nove dígitos) e até duas casas, com vírgula ou ponto; sem separador de milhar. */

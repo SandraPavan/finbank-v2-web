@@ -40,7 +40,7 @@ export function sessionBody(profile: 'CUSTOMER' | 'FACILITATOR', extra: Record<s
 
 /** Conta e extrato vazios: telas de cliente que não tratam da conta não dependem deles. */
 export const ACCOUNT = {
-  'GET /accounts/me': { body: { accountId: 'a1', status: 'ACTIVE', balance: '0.00', currency: 'BRL' } },
+  'GET /accounts/me': { body: { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '0.00', currency: 'BRL' } },
   'GET /accounts/me/statement': { body: { accountId: 'a1', items: [], nextCursor: null } },
 };
 

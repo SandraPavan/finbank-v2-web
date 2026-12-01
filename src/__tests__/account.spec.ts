@@ -6,7 +6,7 @@ import { type Answer, problem, sessionBody, start } from './support';
 const CUSTOMER = { 'GET /auth/me': { body: sessionBody('CUSTOMER') } };
 const ME = 'GET /accounts/me';
 const FIRST = 'GET /accounts/me/statement';
-const account = (balance: string, status = 'ACTIVE'): Answer => ({ body: { accountId: 'a1', status, balance, currency: 'BRL' } });
+const account = (balance: string, status = 'ACTIVE'): Answer => ({ body: { accountId: 'a1', status, integrityHold: false, balance, currency: 'BRL' } });
 const item = (n: number, extra: Record<string, unknown> = {}) => ({
   entryId: `e${n}`, operationId: `o${n}`, type: 'EDUCATIONAL_CREDIT', modality: null, direction: 'CREDIT', amount: '1.00',
   status: 'COMPLETED', reversesOperationId: null, occurredAt: '2026-11-29T12:00:00.000Z', ...extra,
@@ -93,7 +93,7 @@ describe('sua conta', () => {
   });
 
   it('resposta fora do contrato não vira dado parcial', async () => {
-    const s = await start('/inicio', { ...CUSTOMER, [ME]: { body: { accountId: 'a1', status: 'ACTIVE', balance: 150.07, currency: 'BRL' } } });
+    const s = await start('/inicio', { ...CUSTOMER, [ME]: { body: { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: 150.07, currency: 'BRL' } } });
     expect(s.find('balance')).toBeNull();
     expect(s.find('problem')?.textContent).toContain('Algo deu errado.');
   });
@@ -128,7 +128,7 @@ describe('sua conta', () => {
   });
 
   it('valor com marcação nunca é interpretado como HTML', async () => {
-    const s = await start('/inicio', { ...CUSTOMER, [ME]: { body: { accountId: '<b>a</b>', status: 'ACTIVE', balance: '1.00', currency: 'BRL' } }, [FIRST]: page([]) });
+    const s = await start('/inicio', { ...CUSTOMER, [ME]: { body: { accountId: '<b>a</b>', status: 'ACTIVE', integrityHold: false, balance: '1.00', currency: 'BRL' } }, [FIRST]: page([]) });
     expect(s.host.querySelector('b')).toBeNull();
   });
 });

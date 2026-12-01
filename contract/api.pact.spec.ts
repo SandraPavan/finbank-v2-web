@@ -236,6 +236,25 @@ const confirmCase = (name: string, state: string, amount: string, idem: string, 
   body: { keyType: 'CPF', key: PAYEE_CPF, amount, keyRef: fromProviderState('${keyRef}', KEY_REF_EXAMPLE) } as unknown as Case['body'],
 });
 
+// Integridade (DEV-045): turma própria com dois saldos alterados que se compensam (duas contas bloqueadas, sem congelar a turma).
+const WS_HELD = '9a000000-0000-4000-8000-000000000008';
+const CUSTOMER_HELD = '9c000000-0000-4000-8000-000000000006';
+const HELD_PAYMENT_KEY = 'chave-contrato-pix-integridade';
+const signed = (example: string) => regex('^-?[0-9]+\\.[0-9]{2}$', example);
+const heldDivergence = {
+  type: 'BALANCE_MISMATCH', accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666667'), customerId: regex(`^${UUID}$`, CUSTOMER_HELD),
+  recorded: signed('50.07'), ledger: signed('50.00'), difference: signed('0.07'),
+};
+const runBody = (workspaceId: string, divergences: unknown) => ({
+  runId: regex(`^${UUID}$`, '9f000000-0000-4000-8000-000000000001'), workspaceId, purpose: 'CHECK', triggeredBy: regex('^(FACILITATOR|OPERATOR)$', 'FACILITATOR'),
+  consistent: divergences instanceof Array && divergences.length === 0, accountCount: integer(2), operationCount: integer(1), divergences, createdAt: regex(ISO, '2026-11-30T15:00:00.000Z'),
+});
+const holdBody = {
+  holdId: regex(`^${UUID}$`, '9f000000-0000-4000-8000-000000000101'), scope: 'ACCOUNT', accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666667'),
+  customerId: regex(`^${UUID}$`, CUSTOMER_HELD), reason: 'BALANCE_MISMATCH', originRunId: regex(`^${UUID}$`, '9f000000-0000-4000-8000-000000000001'),
+  createdAt: regex(ISO, '2026-11-30T15:00:00.000Z'), status: 'ACTIVE', releasedAt: null, releaseRunId: null, releaseJustification: null,
+};
+
 const CASES: Case[] = [
   login('customer', 'login de cliente', 'cliente com senha', customerLogin, ok(opened('CUSTOMER')), asCustomer, { expected: { profile: 'CUSTOMER', passwordChangeRequired: false } }),
   login('customer', 'login de cliente recusado', 'cliente com outra senha', customerLogin, problem(401, 'AUTH_INVALID_CREDENTIALS'), asCustomer, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
@@ -293,7 +312,7 @@ const CASES: Case[] = [
   preauthWrite('consulta da solicitação', 'solicitação pendente com credencial de consulta', `${ONBOARDING}/status`, { requestId: REQUEST, credential: STATUS_CREDENTIAL }, ok({ requestId: REQUEST, status: regex('^(PENDING|APPROVED|REJECTED)$', 'PENDING') }), askStatus(STATUS_CREDENTIAL), { expected: 'PENDING' }),
   preauthWrite('consulta com credencial errada', 'solicitação pendente com credencial de consulta', `${ONBOARDING}/status`, { requestId: REQUEST, credential: 'ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ' }, problem(404, 'RESOURCE_NOT_FOUND'), askStatus('ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ'), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 
-  read('conta própria', 'sessão de cliente com conta e extrato', ACCOUNT, ok({ accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), balance: money('25.00'), currency: 'BRL' }), (api) => api.ownAccount(), { expected: { status: 'ACTIVE', balance: '25.00' } }),
+  read('conta própria', 'sessão de cliente com conta e extrato', ACCOUNT, ok({ accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), integrityHold: boolean(false), balance: money('25.00'), currency: 'BRL' }), (api) => api.ownAccount(), { expected: { status: 'ACTIVE', integrityHold: false, balance: '25.00' } }),
   read('cliente sem conta', 'sessão de cliente sem conta', ACCOUNT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownAccount(), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('extrato', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(STATEMENT_CURSOR)), (api) => api.ownStatement(''), { expected: { next: STATEMENT_CURSOR } }),
   read('extrato, página seguinte', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(NEXT_CURSOR)), (api) => api.ownStatement(STATEMENT_CURSOR), { query: { cursor: STATEMENT_CURSOR }, expected: { next: NEXT_CURSOR } }),
@@ -314,7 +333,7 @@ const CASES: Case[] = [
   decide('aprovar solicitação já decidida', 'sessão de facilitador com solicitação já decidida', R_DECIDED, 'approve', problem(409, 'ONBOARDING_ALREADY_DECIDED'), { error: { code: 'ONBOARDING_ALREADY_DECIDED' } }),
   decide('aprovar com e-mail já usado', 'sessão de facilitador com solicitação de e-mail já usado', R_TAKEN, 'approve', problem(409, 'ONBOARDING_DUPLICATE'), { error: { code: 'ONBOARDING_DUPLICATE' } }),
   read('conta do cliente pelo facilitador', 'sessão de facilitador com conta do cliente e histórico', accountOf(WORKSPACE, CUSTOMER), ok({
-    workspaceId: WORKSPACE, customerId: CUSTOMER, accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), balance: money('45.00'),
+    workspaceId: WORKSPACE, customerId: CUSTOMER, accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666666'), status: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), integrityHold: boolean(false), balance: money('45.00'),
     history: eachLike({
       fromStatus: regex('^(ACTIVE|BLOCKED)$', 'BLOCKED'), toStatus: regex('^(ACTIVE|BLOCKED)$', 'ACTIVE'), justification: string('Liberada após conversa'),
       changedBy: regex(`^${UUID}$`, FACILITATOR), changedAt: regex(ISO, '2026-11-29T12:00:00.000Z'),
@@ -416,6 +435,29 @@ const CASES: Case[] = [
   read('comprovante de PIX alheio', 'sessão de cliente com conta e extrato', `${PIX_PAYMENTS}/${PAYMENT_ABSENT}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.pixPayment(PAYMENT_ABSENT), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('extrato com período', 'sessão de cliente com conta e extrato', STATEMENT, statementPage(string(STATEMENT_CURSOR)), (api) => api.ownStatement('', { from: '2000-01-01', to: '' }), { query: { from: '2000-01-01' }, expected: { next: STATEMENT_CURSOR } }),
   read('extrato sem conta', 'sessão de cliente sem conta', STATEMENT, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.ownStatement(''), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  write('reconciliar turma consistente', 'sessão de facilitador com conta do cliente ativa', `${ws(WORKSPACE)}/reconciliations`, { status: 201, headers: json, body: { run: runBody(WORKSPACE, []), createdHolds: [] } },
+    (api) => api.reconcile(WORKSPACE), { expected: { run: { consistent: true, divergences: [] }, createdHolds: [] } }),
+  write('reconciliar turma com divergência já bloqueada', 'sessão de facilitador com turma de contas bloqueadas por integridade', `${ws(WS_HELD)}/reconciliations`, {
+    status: 201, headers: json, body: { run: runBody(WS_HELD, eachLike(heldDivergence, 2)), createdHolds: [] },
+  }, (api) => api.reconcile(WS_HELD), { expected: { run: { consistent: false, divergences: [{ type: 'BALANCE_MISMATCH' }, { type: 'BALANCE_MISMATCH' }] }, createdHolds: [] } }),
+  write('reconciliar turma sem vínculo', 'sessão de facilitador sem vínculo', `${ws(WORKSPACE)}/reconciliations`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.reconcile(WORKSPACE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
+  read('execuções de reconciliação', 'sessão de facilitador com turma de contas bloqueadas por integridade', `${ws(WS_HELD)}/reconciliations`, ok({ items: eachLike(runBody(WS_HELD, eachLike(heldDivergence, 2))), nextCursor: null }),
+    (api) => api.reconciliations(WS_HELD, ''), { expected: { items: [{ consistent: false }], next: null } }),
+  read('bloqueios de integridade ativos', 'sessão de facilitador com turma de contas bloqueadas por integridade', `${ws(WS_HELD)}/integrity-holds`, ok({ items: eachLike(holdBody, 2), nextCursor: null }),
+    (api) => api.integrityHolds(WS_HELD, 'ACTIVE', ''), { query: { status: 'ACTIVE' }, expected: { items: [{ status: 'ACTIVE', scope: 'ACCOUNT' }, { status: 'ACTIVE' }], next: null } }),
+  read('conta do cliente com bloqueio de integridade', 'sessão de facilitador com turma de contas bloqueadas por integridade', accountOf(WS_HELD, CUSTOMER_HELD), ok({
+    workspaceId: WS_HELD, customerId: CUSTOMER_HELD, accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666667'), status: 'ACTIVE', integrityHold: true, balance: money('50.07'), history: [],
+  }), (api) => api.customerAccount(WS_HELD, CUSTOMER_HELD), { expected: { status: 'ACTIVE', integrityHold: true } }),
+  write('crédito em conta com bloqueio de integridade', 'sessão de facilitador com turma de contas bloqueadas por integridade', `${accountOf(WS_HELD, CUSTOMER_HELD)}/educational-credits`, problem(409, 'INTEGRITY_HOLD'),
+    (api) => api.creditCustomer(WS_HELD, CUSTOMER_HELD, '10.00', CREDIT_JUSTIFICATION, 'chave-contrato-integridade-1'), {
+      body: { amount: '10.00', justification: CREDIT_JUSTIFICATION }, headers: keyed('chave-contrato-integridade-1'), error: { code: 'INTEGRITY_HOLD' },
+    }),
+  read('conta própria com bloqueio de integridade', 'sessão de cliente com bloqueio de integridade', ACCOUNT, ok({
+    accountId: regex(`^${UUID}$`, '66666666-6666-4666-8666-666666666667'), status: 'ACTIVE', integrityHold: true, balance: money('50.07'), currency: 'BRL',
+  }), (api) => api.ownAccount(), { expected: { integrityHold: true } }),
+  confirmCase('confirmar PIX com bloqueio de integridade', 'sessão de cliente com bloqueio de integridade e chave de destinatário', '1.00', HELD_PAYMENT_KEY, {
+    status: 201, headers: json, body: pixPaymentBody('REJECTED', 'INTEGRITY_HOLD', '1.00'),
+  }, { expected: { replayed: false, payment: { status: 'REJECTED', rejectionReason: 'INTEGRITY_HOLD' } } }),
 ];
 
 /** Cliente da aplicação com o que o navegador faria: cookie anexado e token já obtido. */

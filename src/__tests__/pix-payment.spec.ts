@@ -11,7 +11,7 @@ const KEY_REF = '44444444-4444-4444-8444-444444444444';
 const PAYMENT = '55555555-5555-4555-8555-555555555555';
 const IDEM = /^[A-Za-z0-9_-]{22}$/;
 
-const ownAccount = (status = 'ACTIVE'): Answer => ({ body: { accountId: 'a1', status, balance: '100.00', currency: 'BRL' } });
+const ownAccount = (status = 'ACTIVE'): Answer => ({ body: { accountId: 'a1', status, integrityHold: false, balance: '100.00', currency: 'BRL' } });
 const preview = (extra: Record<string, unknown> = {}): Answer => ({
   body: { keyType: 'CPF', keyRef: KEY_REF, amount: '150.07', currency: 'BRL', recipient: { name: 'Ana Souza', document: '***.982.247-**' }, ...extra },
 });
@@ -120,6 +120,7 @@ describe('fazer PIX', () => {
     ['PAYER_ACCOUNT_BLOCKED', 'PIX não realizado: sua conta está bloqueada.'],
     ['RECIPIENT_UNAVAILABLE', 'PIX não realizado: o destinatário não pode receber agora.'],
     ['SELF_TRANSFER', 'PIX não realizado: a chave é sua.'],
+    ['INTEGRITY_HOLD', 'PIX não realizado: movimentações suspensas para conferência.'],
   ])('recusado (%s) vem como resultado, com o motivo', async (reason, message) => {
     const s = await start('/inicio/pix', routes({ [PREVIEW]: preview(), [CONFIRM]: confirmed({ status: 'REJECTED', rejectionReason: reason }) }));
     await fillAndReview(s);
@@ -271,7 +272,7 @@ describe('extrato com período', () => {
     const C = '/facilitator/workspaces/w1/customers/c1';
     const desk = await start('/facilitador/workspaces/w1/clientes/c1', {
       'GET /auth/me': { body: sessionBody('FACILITATOR') }, 'GET /facilitator/workspaces/w1': { body: workspaceBody() },
-      [`GET ${C}/account`]: { body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'ACTIVE', balance: '0.00', history: [] } },
+      [`GET ${C}/account`]: { body: { workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '0.00', history: [] } },
       [`GET ${C}/account/statement`]: { body: { accountId: 'a1', items: [], nextCursor: null } },
       [`GET ${C}/account/statement?to=2026-11-29`]: { body: { accountId: 'a1', items: [], nextCursor: null } },
       [`GET ${C}/pix-keys`]: { body: { customerId: 'c1', items: [] } },

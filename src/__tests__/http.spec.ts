@@ -152,16 +152,16 @@ const ITEM = { entryId: 'e1', operationId: 'o1', type: 'EDUCATIONAL_CREDIT', mod
 
 describe('conta e extrato', () => {
   it('conta própria com saldo em texto', async () => {
-    const s = setup({ 'GET /accounts/me': { body: { accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93', currency: 'BRL' } } });
-    expect(await s.api.ownAccount()).toEqual({ accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93' });
+    const s = setup({ 'GET /accounts/me': { body: { accountId: 'a1', status: 'BLOCKED', integrityHold: false, balance: '90071992547409.93', currency: 'BRL' } } });
+    expect(await s.api.ownAccount()).toEqual({ accountId: 'a1', status: 'BLOCKED', integrityHold: false, balance: '90071992547409.93' });
   });
 
   it.each([
-    { accountId: 'a1', status: 'ACTIVE', balance: 150.07, currency: 'BRL' },
-    { accountId: 'a1', status: 'ACTIVE', balance: '150.1', currency: 'BRL' },
-    { accountId: 'a1', status: 'ACTIVE', balance: '-1.00', currency: 'BRL' },
-    { accountId: 'a1', status: 'ACTIVE', balance: '1.00', currency: 'USD' },
-    { accountId: 'a1', status: 'CLOSED', balance: '1.00', currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: 150.07, currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '150.1', currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '-1.00', currency: 'BRL' },
+    { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '1.00', currency: 'USD' },
+    { accountId: 'a1', status: 'CLOSED', integrityHold: false, balance: '1.00', currency: 'BRL' },
   ])('conta fora do contrato: %j', async (body) => {
     const s = setup({ 'GET /accounts/me': { body } });
     expect((await failure(s.api.ownAccount())).code).toBe('UNEXPECTED_RESPONSE');
@@ -266,14 +266,14 @@ describe('turma e solicitações', () => {
 
 describe('conta do cliente pelo facilitador', () => {
   const ACCOUNT_BODY = {
-    workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93',
+    workspaceId: 'w1', customerId: 'c1', accountId: 'a1', status: 'BLOCKED', integrityHold: false, balance: '90071992547409.93',
     history: [{ fromStatus: 'ACTIVE', toStatus: 'BLOCKED', justification: 'Motivo do bloqueio', changedBy: 'f1', changedAt: '2026-11-29T12:00:00.000Z' }],
   };
 
   it('conta com saldo em texto e histórico', async () => {
     const s = setup({ 'GET /facilitator/workspaces/w1/customers/c1/account': { body: ACCOUNT_BODY } });
     expect(await s.api.customerAccount('w1', 'c1')).toEqual({
-      accountId: 'a1', status: 'BLOCKED', balance: '90071992547409.93',
+      accountId: 'a1', status: 'BLOCKED', integrityHold: false, balance: '90071992547409.93',
       history: [{ fromStatus: 'ACTIVE', toStatus: 'BLOCKED', justification: 'Motivo do bloqueio', changedAt: '2026-11-29T12:00:00.000Z' }],
     });
   });

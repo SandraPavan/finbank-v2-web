@@ -13,7 +13,7 @@ const payment = (extra: object = {}) => ({
 beforeEach(() => {
   api('GET', '/auth/csrf', { body: { csrfToken: TOKEN } });
   api('GET', '/auth/me', { body: session });
-  api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'ACTIVE', balance: '200.00', currency: 'BRL' } });
+  api('GET', '/accounts/me', { body: { accountId: 'a1', status: 'ACTIVE', integrityHold: false, balance: '200.00', currency: 'BRL' } });
   api('GET', '/accounts/me/statement*', { body: { accountId: 'a1', items: [], nextCursor: null } });
 });
 
