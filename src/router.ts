@@ -17,6 +17,8 @@ import OnboardingView from './views/OnboardingView.vue';
 import PixHistoryView from './views/PixHistoryView.vue';
 import PixKeysView from './views/PixKeysView.vue';
 import PixPaymentView from './views/PixPaymentView.vue';
+import PixReceiveView from './views/PixReceiveView.vue';
+import PixCodePaymentView from './views/PixCodePaymentView.vue';
 import PixReceiptView from './views/PixReceiptView.vue';
 import RecoveryView from './views/RecoveryView.vue';
 import WorkspaceLayout from './views/WorkspaceLayout.vue';
@@ -42,6 +44,8 @@ export const ROUTES: RouteRecordRaw[] = [
   { path: '/inicio', name: 'customer-area', component: CustomerAreaView, meta: { title: 'Sua conta', access: 'CUSTOMER' } },
   { path: '/inicio/chaves', name: 'pix-keys', component: PixKeysView, meta: { title: 'Chaves PIX', access: 'CUSTOMER' } },
   { path: '/inicio/pix', name: 'pix-payment', component: PixPaymentView, meta: { title: 'Fazer PIX', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/receber', name: 'pix-receive', component: PixReceiveView, meta: { title: 'Receber com código', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/codigo', name: 'pix-code-payment', component: PixCodePaymentView, meta: { title: 'Pagar com código', access: 'CUSTOMER' } },
   { path: '/inicio/pix/historico', name: 'pix-history', component: PixHistoryView, meta: { title: 'Histórico PIX', access: 'CUSTOMER' } },
   { path: '/inicio/pix/:paymentId', name: 'pix-receipt', component: PixReceiptView, props: true, meta: { title: 'Comprovante de PIX', access: 'CUSTOMER' } },
   { path: '/facilitador/workspaces/nova', name: 'workspace-preparation', component: WorkspacePreparationView, meta: { title: 'Preparar nova turma', access: 'FACILITATOR' } },

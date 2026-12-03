@@ -1,5 +1,8 @@
-import type { Period, PixKeyType, PixPaymentStatus, RejectionReason } from '../api/api';
+import type { Modality, Period, PixKeyType, PixPaymentStatus, RejectionReason } from '../api/api';
 import { inBusinessRange, isBusinessDate } from './business-date';
+
+/** Modalidade da operação, no extrato, no histórico e no comprovante. */
+export const MODALITY_LABELS: Readonly<Record<Modality, string>> = { PIX_KEY: 'PIX por chave', PIX_COPY_PASTE: 'PIX Copia e Cola', PIX_QR_STATIC: 'PIX por QR Code' };
 
 export const STATUS_LABELS: Readonly<Record<PixPaymentStatus, string>> = { COMPLETED: 'Concluído', REJECTED: 'Recusado' };
 

@@ -7,7 +7,7 @@ import { useSession } from '../session/session';
 import { when } from '../support/dates';
 import { formatBRL } from '../support/money';
 import { PIX_KEY_LABELS } from '../support/pix-key';
-import { REJECTION_LABELS, STATUS_LABELS } from '../support/pix-payment';
+import { MODALITY_LABELS, REJECTION_LABELS, STATUS_LABELS } from '../support/pix-payment';
 import { type Problem, useProblemHandler } from '../support/problems';
 import { TEXTS } from '../texts';
 
@@ -62,7 +62,7 @@ function print(): void {
       <dt>Valor</dt>
       <dd data-testid="pix-receipt-amount">{{ formatBRL(payment.amount) }}</dd>
       <dt>Modalidade</dt>
-      <dd>PIX por chave</dd>
+      <dd data-testid="pix-receipt-modality">{{ MODALITY_LABELS[payment.modality] }}</dd>
       <dt>Tipo de chave</dt>
       <dd>{{ PIX_KEY_LABELS[payment.keyType] }}</dd>
       <dt>Destinatário</dt>

@@ -225,8 +225,8 @@ const PAYMENT_EXAMPLE = '9d000000-0000-4000-8000-000000000201';
 const PAYMENT_ABSENT = '9d000000-0000-4000-8000-0000000002ff';
 const REUSED_PAYMENT_KEY = 'chave-contrato-pix-pagamento-repetida';
 const pixRecipient = { name: string('Pessoa Recebedora'), document: regex('^\\*\\*\\*\\.[0-9]{3}\\.[0-9]{3}-\\*\\*$', '***.602.380-**') };
-const pixPaymentBody = (status: 'COMPLETED' | 'REJECTED', reason: string | null, amount: string) => ({
-  paymentId: regex(`^${UUID}$`, PAYMENT_EXAMPLE), status, rejectionReason: reason, modality: 'PIX_KEY', keyType: 'CPF', amount: money(amount), currency: 'BRL',
+const pixPaymentBody = (status: 'COMPLETED' | 'REJECTED', reason: string | null, amount: string, modality = 'PIX_KEY') => ({
+  paymentId: regex(`^${UUID}$`, PAYMENT_EXAMPLE), status, rejectionReason: reason, modality, keyType: 'CPF', amount: money(amount), currency: 'BRL',
   recipient: pixRecipient, createdAt: regex(ISO, '2026-11-30T15:00:00.000Z'),
 });
 const previewCase = (name: string, state: string, key: string, response: Case['response'], rest: Partial<Case>): Case =>
@@ -234,6 +234,19 @@ const previewCase = (name: string, state: string, key: string, response: Case['r
 const confirmCase = (name: string, state: string, amount: string, idem: string, response: Case['response'], rest: Partial<Case>): Case => ({
   ...write(name, state, PIX_PAYMENTS, response, (api) => api.confirmPixPayment('CPF', PAYEE_CPF, amount, KEY_REF_EXAMPLE, idem), { headers: keyed(idem), ...rest }),
   body: { keyType: 'CPF', key: PAYEE_CPF, amount, keyRef: fromProviderState('${keyRef}', KEY_REF_EXAMPLE) } as unknown as Case['body'],
+});
+
+// BR Code (DEV-050): códigos estáticos fixos com CRC válido; o do recebedor aponta a chave CPF do estado do provedor.
+const BR_CODES = `${A}/pix/br-codes`;
+const CODE_PAYEE = '00020126330014br.gov.bcb.pix01117146023800152040000530398654041.005802BR5917PESSOA RECEBEDORA6009SAO PAULO62070503***6304BC36';
+const CODE_ABSENT = '00020126330014br.gov.bcb.pix01115299822472552040000530398654041.005802BR5917PESSOA RECEBEDORA6009SAO PAULO62070503***63041C01';
+const CODE_DYNAMIC = '00020126530014br.gov.bcb.pix2531pix.example.test/qr/v2/contrato52040000530398654041.005802BR5917PESSOA RECEBEDORA6009SAO PAULO62070503***63041E93';
+const interpretCase = (name: string, payload: string, response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, 'sessão de cliente com saldo e chave de destinatário', `${BR_CODES}/interpret`, response, (api) => api.interpretBrCode(payload), { body: { payload }, ...rest });
+const codePaymentCase = (name: string, modality: 'PIX_COPY_PASTE' | 'PIX_QR_STATIC', idem: string): Case => ({
+  ...write(name, 'sessão de cliente com saldo e chave de destinatário', PIX_PAYMENTS, { status: 201, headers: json, body: pixPaymentBody('COMPLETED', null, '1.00', modality) },
+    (api) => api.confirmCodePayment(modality, CODE_PAYEE, '1.00', KEY_REF_EXAMPLE, idem), { headers: keyed(idem), expected: { replayed: false, payment: { status: 'COMPLETED', modality } } }),
+  body: { modality, payload: CODE_PAYEE, amount: '1.00', keyRef: fromProviderState('${keyRef}', KEY_REF_EXAMPLE) } as unknown as Case['body'],
 });
 
 // Integridade (DEV-045): turma própria com dois saldos alterados que se compensam (duas contas bloqueadas, sem congelar a turma).
@@ -423,6 +436,20 @@ const CASES: Case[] = [
     status: 200, headers: json, body: pixPaymentBody('COMPLETED', null, '2.00'),
   }, { expected: { replayed: true, payment: { status: 'COMPLETED', amount: '2.00' } } }),
   confirmCase('confirmação de PIX com chave usada para outro conteúdo', 'sessão de cliente com PIX já confirmado', '3.00', REUSED_PAYMENT_KEY, problem(409, 'IDEMPOTENCY_CONFLICT'), { error: { code: 'IDEMPOTENCY_CONFLICT' } }),
+  {
+    ...write('gerar código para receber', 'sessão de cliente com cadastro aprovado e chaves', `${BR_CODES}/generate`, ok({
+      payload: string(CODE_PAYEE), keyType: 'CPF', key: CONTRACT_CPF, amount: '1.00', merchantName: string('PESSOA DO CONTRATO'), merchantCity: 'SAO PAULO',
+    }), (api) => api.generateBrCode(KEY_CPF, '1.00'), { body: { keyId: KEY_CPF, amount: '1.00' }, expected: { keyType: 'CPF', key: CONTRACT_CPF, amount: '1.00', merchantCity: 'SAO PAULO' } }),
+    body: { keyId: fromProviderState('${keyId}', KEY_CPF), amount: '1.00' } as unknown as Case['body'],
+  },
+  interpretCase('interpretar código', CODE_PAYEE, ok({ modality: 'STATIC', keyType: 'CPF', keyRef: regex(`^${UUID}$`, KEY_REF_EXAMPLE), amount: '1.00', currency: 'BRL', recipient: pixRecipient }), {
+    expected: { keyType: 'CPF', keyRef: KEY_REF_EXAMPLE, amount: '1.00', recipient: { name: 'Pessoa Recebedora', document: '***.602.380-**' } },
+  }),
+  interpretCase('interpretar código inválido', 'codigo-invalido', problem(422, 'BRCODE_INVALID'), { error: { code: 'BRCODE_INVALID' } }),
+  interpretCase('interpretar código dinâmico', CODE_DYNAMIC, problem(422, 'BRCODE_UNSUPPORTED'), { error: { code: 'BRCODE_UNSUPPORTED' } }),
+  interpretCase('interpretar código de chave fora da turma', CODE_ABSENT, problem(404, 'PIX_KEY_NOT_FOUND'), { error: { code: 'PIX_KEY_NOT_FOUND' } }),
+  codePaymentCase('pagar código por Copia e Cola', 'PIX_COPY_PASTE', 'chave-contrato-pix-copia-e-cola'),
+  codePaymentCase('pagar código por QR Code', 'PIX_QR_STATIC', 'chave-contrato-pix-qr-code'),
   read('histórico de PIX filtrado', 'sessão de cliente com PIX já confirmado', PIX_PAYMENTS, ok({ items: eachLike(pixPaymentBody('COMPLETED', null, '2.00')), nextCursor: null }),
     (api) => api.pixPayments('', { status: 'COMPLETED', from: '2026-01-01', to: '' }), { query: { status: 'COMPLETED', from: '2026-01-01' }, expected: { items: [{ status: 'COMPLETED' }], next: null } }),
   read('histórico de PIX vazio', 'sessão de cliente sem cadastro aprovado', PIX_PAYMENTS, ok({ items: [], nextCursor: null }), (api) => api.pixPayments('', { status: '', from: '', to: '' }), { expected: { items: [], next: null } }),

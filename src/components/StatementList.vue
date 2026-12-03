@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { FIRST_PAGE, type EntryType, type Modality, type Page, type StatementItem } from '../api/api';
+import { FIRST_PAGE, type EntryType, type Page, type StatementItem } from '../api/api';
 import { when } from '../support/dates';
 import { formatBRL } from '../support/money';
 import { usePages } from '../support/pages';
+import { MODALITY_LABELS } from '../support/pix-payment';
 import ProblemMessage from './ProblemMessage.vue';
 import { TEXTS } from '../texts';
 
@@ -10,7 +11,6 @@ import { TEXTS } from '../texts';
 const props = defineProps<{ fetchPage: (cursor: string) => Promise<Page<StatementItem, string>>; filtered?: boolean }>();
 
 const TYPES: Record<EntryType, string> = { EDUCATIONAL_CREDIT: 'Crédito educacional', TRANSFER: 'Transferência', REVERSAL: 'Estorno' };
-const MODALITIES: Record<Modality, string> = { PIX_KEY: 'PIX por chave', PIX_COPY_PASTE: 'PIX Copia e Cola', PIX_QR_STATIC: 'PIX por QR Code' };
 
 const { items, more, loaded, problem, busy, loadMore } = usePages((cursor: string) => props.fetchPage(cursor), FIRST_PAGE);
 </script>
@@ -27,7 +27,7 @@ const { items, more, loaded, problem, busy, loadMore } = usePages((cursor: strin
       <tbody>
         <tr v-for="item in items" :key="item.entryId" data-testid="statement-item">
           <td data-testid="entry-date">{{ when(item.occurredAt) }}</td>
-          <th scope="row" data-testid="entry-type">{{ TYPES[item.type] }}<template v-if="item.modality !== null"> ({{ MODALITIES[item.modality] }})</template></th>
+          <th scope="row" data-testid="entry-type">{{ TYPES[item.type] }}<template v-if="item.modality !== null"> ({{ MODALITY_LABELS[item.modality] }})</template></th>
           <td data-testid="entry-direction">{{ item.direction === 'CREDIT' ? 'Entrada' : 'Saída' }}</td>
           <td class="amount" data-testid="entry-amount">{{ item.direction === 'CREDIT' ? '+' : '−' }} {{ formatBRL(item.amount) }}</td>
         </tr>

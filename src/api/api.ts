@@ -227,6 +227,28 @@ export interface PixPayment {
   readonly createdAt: string;
 }
 
+/** Código gerado de uma chave própria (D28 a D31): o payload vem pronto da API; a imagem é só a apresentação dele. */
+export interface GeneratedBrCode {
+  readonly payload: string;
+  readonly keyType: PixKeyType;
+  readonly key: string;
+  readonly amount: string | null;
+  readonly merchantName: string;
+  readonly merchantCity: string;
+}
+
+/** Interpretação de um código: destinatário resolvido na turma pela API, nunca o nome escrito no código. */
+export interface InterpretedBrCode {
+  readonly keyType: PixKeyType;
+  readonly keyRef: string;
+  /** Valor sugerido pelo código; null quando o pagador informa. */
+  readonly amount: string | null;
+  readonly recipient: Recipient;
+}
+
+/** Origem declarada do código no pagamento. */
+export type CodeModality = 'PIX_COPY_PASTE' | 'PIX_QR_STATIC';
+
 /** `replayed`: a mesma intenção já tinha sido registrada (200); é o resultado gravado. */
 export interface ConfirmedPixPayment {
   readonly payment: PixPayment;
@@ -936,6 +958,45 @@ export class Api {
   /** Confirmação da intenção revisada; a chave de idempotência se repete nas novas tentativas da mesma intenção. */
   confirmPixPayment(keyType: PixKeyType, key: string, amount: string, keyRef: string, idempotencyKey: string): Promise<ConfirmedPixPayment> {
     return this.http.post('/pix/payments', { keyType, key, amount, keyRef }, (value, status) => {
+      if (status !== 200 && status !== 201) {
+        throw new TypeError('status de confirmação inesperado');
+      }
+      return { payment: pixPayment(value), replayed: status === 200 };
+    }, idempotencyKey);
+  }
+
+  /** Sem valor, a chave fica fora do corpo (o pagador informa na hora de pagar). */
+  generateBrCode(keyId: string, amount: string | null): Promise<GeneratedBrCode> {
+    return this.http.post('/pix/br-codes/generate', amount === null ? { keyId } : { keyId, amount }, (value) => {
+      const body = record(value);
+      return {
+        payload: text(body['payload']),
+        keyType: oneOf(body['keyType'], PIX_KEY_TYPES),
+        key: text(body['key']),
+        amount: body['amount'] === null ? null : money(body['amount']),
+        merchantName: text(body['merchantName']),
+        merchantCity: text(body['merchantCity']),
+      };
+    });
+  }
+
+  interpretBrCode(payload: string): Promise<InterpretedBrCode> {
+    return this.http.post('/pix/br-codes/interpret', { payload }, (value) => {
+      const body = record(value);
+      oneOf(body['modality'], ['STATIC']);
+      oneOf(body['currency'], ['BRL']);
+      return {
+        keyType: oneOf(body['keyType'], PIX_KEY_TYPES),
+        keyRef: text(body['keyRef']),
+        amount: body['amount'] === null ? null : money(body['amount']),
+        recipient: recipient(body['recipient']),
+      };
+    });
+  }
+
+  /** Confirmação de um código revisado: o payload volta como foi lido e a API o interpreta de novo. */
+  confirmCodePayment(modality: CodeModality, payload: string, amount: string, keyRef: string, idempotencyKey: string): Promise<ConfirmedPixPayment> {
+    return this.http.post('/pix/payments', { modality, payload, amount, keyRef }, (value, status) => {
       if (status !== 200 && status !== 201) {
         throw new TypeError('status de confirmação inesperado');
       }

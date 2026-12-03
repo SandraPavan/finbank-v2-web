@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { type OwnAccount, PIX_KEY_TYPES, type PixKeyType, type PixPayment, type PixPreview } from '../api/api';
+import { type OwnAccount, PIX_KEY_TYPES, type PixKeyType, type PixPreview } from '../api/api';
 import { ApiError } from '../api/http';
+import PixResultSection from '../components/PixResultSection.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import TextField from '../components/TextField.vue';
 import { useSession } from '../session/session';
-import { newIdempotencyKey } from '../support/idempotency';
 import { formatBRL, parseAmount } from '../support/money';
-import { KEY_HINTS, looksLikeKey, REJECTION_LABELS } from '../support/pix-payment';
+import { usePixConfirmation } from '../support/pix-confirmation';
+import { KEY_HINTS, looksLikeKey } from '../support/pix-payment';
 import { PIX_KEY_LABELS } from '../support/pix-key';
-import { type Problem, useProblemHandler } from '../support/problems';
+import type { Problem } from '../support/problems';
 import { TEXTS } from '../texts';
 
 const session = useSession();
-const problemHandler = useProblemHandler();
 
 const account = shallowRef<OwnAccount | null>(null);
 const missing = ref(false);
@@ -27,27 +27,17 @@ const keyError = ref<string | null>(null);
 const amountError = ref<string | null>(null);
 const keyField = ref<InstanceType<typeof TextField> | null>(null);
 const amountField = ref<InstanceType<typeof TextField> | null>(null);
-const resultHeading = ref<HTMLElement | null>(null);
+const resultSection = ref<InstanceType<typeof PixResultSection> | null>(null);
 
 /** Prévia aceita: a confirmação leva exatamente estes dados, inclusive a referência da chave (D8). */
 const review = shallowRef<(PixPreview & { readonly key: string }) | null>(null);
-const result = shallowRef<{ readonly payment: PixPayment; readonly replayed: boolean } | null>(null);
-const problem = ref<Problem | null>(null);
-const unknown = ref(false);
-const working = ref(false);
 let alive = true;
-
-/**
- * Chave da intenção revisada: repetida quando a resposta não chegou (resultado desconhecido), trocada
- * depois de qualquer resultado gravado, de conflito ou de nova revisão.
- */
-let intentionKey: string | null = null;
+const { result, problem, unknown, working, reset, confirm: send, problemHandler } = usePixConfirmation(() => alive);
 
 // Mudou o pedido: a revisão anterior não vale mais.
 watch([keyType, key, amountText], () => {
   review.value = null;
-  intentionKey = null;
-  unknown.value = false;
+  reset();
 });
 
 const blocked = computed(() => account.value?.status === 'BLOCKED');
@@ -95,7 +85,7 @@ async function ask(): Promise<void> {
     const preview = await session.api.previewPixPayment(type, key.value.trim(), amount);
     if (alive) {
       review.value = { ...preview, key: key.value.trim() };
-      intentionKey = null;
+      reset();
     }
   } catch (error) {
     if (!alive) {
@@ -118,35 +108,10 @@ async function confirm(): Promise<void> {
   if (working.value || reviewed === null) {
     return;
   }
-  working.value = true;
-  problem.value = null;
-  intentionKey ??= newIdempotencyKey();
-  try {
-    const confirmed = await session.api.confirmPixPayment(reviewed.keyType, reviewed.key, reviewed.amount, reviewed.keyRef, intentionKey);
-    if (!alive) {
-      return;
-    }
-    // Resultado gravado: a próxima tentativa é outra intenção.
-    intentionKey = null;
-    unknown.value = false;
-    result.value = confirmed;
+  if (await send((idempotencyKey) => session.api.confirmPixPayment(reviewed.keyType, reviewed.key, reviewed.amount, reviewed.keyRef, idempotencyKey))) {
     review.value = null;
     await nextTick();
-    resultHeading.value?.focus();
-  } catch (error) {
-    if (!alive) {
-      return;
-    }
-    const code = codeOf(error);
-    if (code === 'TEMPORARY_UNAVAILABLE') {
-      // Sem resposta: o PIX pode ter sido feito. A mesma chave busca o resultado gravado.
-      unknown.value = true;
-      return;
-    }
-    intentionKey = null;
-    problem.value = await problemHandler(error, { IDEMPOTENCY_CONFLICT: TEXTS.creditConflict, WORKSPACE_ARCHIVED: TEXTS.workspaceArchived });
-  } finally {
-    working.value = false;
+    resultSection.value?.focus();
   }
 }
 
@@ -158,7 +123,7 @@ function again(): void {
 
 function change(): void {
   review.value = null;
-  intentionKey = null;
+  reset();
 }
 </script>
 
@@ -217,18 +182,10 @@ function change(): void {
       </div>
     </section>
 
-    <section v-if="result !== null" aria-labelledby="result-heading" data-testid="pix-result" role="status">
-      <h2 id="result-heading" ref="resultHeading" tabindex="-1">Resultado</h2>
-      <p v-if="result.replayed" data-testid="pix-replayed">{{ TEXTS.pixReplayed }}</p>
-      <template v-if="result.payment.status === 'COMPLETED'">
-        <p data-testid="pix-completed">{{ TEXTS.pixCompleted(formatBRL(result.payment.amount)) }}</p>
-        <p><RouterLink :to="{ name: 'pix-receipt', params: { paymentId: result.payment.paymentId } }" data-testid="pix-receipt-link">Ver comprovante</RouterLink></p>
-      </template>
-      <template v-else-if="result.payment.rejectionReason !== null">
-        <p class="problem" data-testid="pix-rejected">{{ TEXTS.pixRejected(REJECTION_LABELS[result.payment.rejectionReason]) }}</p>
-        <button v-if="result.payment.rejectionReason === 'RECIPIENT_CHANGED'" type="button" data-testid="pix-review-again" @click="again">Revisar de novo</button>
-      </template>
-    </section>
+    <PixResultSection v-if="result !== null" ref="resultSection" :result="result" @review-again="again" />
   </template>
-  <p data-print="hide"><RouterLink :to="{ name: 'pix-history' }" data-testid="pix-history-link">Histórico PIX</RouterLink></p>
+  <p data-print="hide">
+    <RouterLink :to="{ name: 'pix-history' }" data-testid="pix-history-link">Histórico PIX</RouterLink>
+    · <RouterLink :to="{ name: 'pix-code-payment' }" data-testid="pix-code-link">Pagar com código</RouterLink>
+  </p>
 </template>

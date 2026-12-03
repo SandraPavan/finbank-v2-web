@@ -57,6 +57,8 @@ onUnmounted(() => {
       </dl>
       <p class="actions">
         <RouterLink :to="{ name: 'pix-payment' }" data-testid="pix-payment-link">Fazer PIX</RouterLink>
+        <RouterLink :to="{ name: 'pix-code-payment' }" data-testid="pix-code-link">Pagar com código</RouterLink>
+        <RouterLink :to="{ name: 'pix-receive' }" data-testid="pix-receive-link">Receber com código</RouterLink>
         <RouterLink :to="{ name: 'pix-history' }" data-testid="pix-history-link">Histórico PIX</RouterLink>
         <RouterLink :to="{ name: 'pix-keys' }" data-testid="pix-keys-link">Minhas chaves PIX</RouterLink>
       </p>

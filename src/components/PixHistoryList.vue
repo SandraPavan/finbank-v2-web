@@ -5,7 +5,7 @@ import { when } from '../support/dates';
 import { formatBRL } from '../support/money';
 import { usePages } from '../support/pages';
 import { PIX_KEY_LABELS } from '../support/pix-key';
-import { REJECTION_LABELS, STATUS_LABELS } from '../support/pix-payment';
+import { MODALITY_LABELS, REJECTION_LABELS, STATUS_LABELS } from '../support/pix-payment';
 import { TEXTS } from '../texts';
 import ProblemMessage from './ProblemMessage.vue';
 
@@ -30,7 +30,7 @@ const situation = (payment: PixPayment): string =>
       <tbody>
         <tr v-for="payment in items" :key="payment.paymentId" data-testid="pix-history-item" :class="{ rejected: payment.status === 'REJECTED' }">
           <td data-testid="pix-history-date">{{ when(payment.createdAt) }}</td>
-          <td>{{ payment.recipient?.name ?? '—' }} <span class="hint">({{ PIX_KEY_LABELS[payment.keyType] }})</span></td>
+          <td>{{ payment.recipient?.name ?? '—' }} <span class="hint" data-testid="pix-history-modality">({{ MODALITY_LABELS[payment.modality] }}, {{ PIX_KEY_LABELS[payment.keyType] }})</span></td>
           <th scope="row" data-testid="pix-history-status">{{ situation(payment) }}</th>
           <td class="amount" data-testid="pix-history-amount">{{ formatBRL(payment.amount) }}</td>
           <td><RouterLink :to="{ name: 'pix-receipt', params: { paymentId: payment.paymentId } }" data-testid="pix-history-details" :aria-label="`Detalhes do PIX de ${when(payment.createdAt)}`">Detalhes</RouterLink></td>
