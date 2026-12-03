@@ -221,6 +221,7 @@ export interface PixPayment {
   readonly status: PixPaymentStatus;
   readonly rejectionReason: RejectionReason | null;
   readonly keyType: PixKeyType;
+  readonly modality: Modality;
   readonly amount: string;
   readonly recipient: Recipient | null;
   readonly createdAt: string;
@@ -590,13 +591,13 @@ function pixPayment(value: unknown): PixPayment {
   if ((status === 'REJECTED') !== (rejectionReason !== null)) {
     throw new TypeError('motivo incoerente com a situação');
   }
-  oneOf(body['modality'], ['PIX_KEY']);
   oneOf(body['currency'], ['BRL']);
   return {
     paymentId: text(body['paymentId']),
     status,
     rejectionReason,
     keyType: oneOf(body['keyType'], PIX_KEY_TYPES),
+    modality: oneOf(body['modality'], ['PIX_KEY', 'PIX_COPY_PASTE', 'PIX_QR_STATIC']),
     amount: money(body['amount']),
     recipient: body['recipient'] === null ? null : recipient(body['recipient']),
     createdAt: instant(body['createdAt']),

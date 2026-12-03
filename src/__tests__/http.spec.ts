@@ -194,6 +194,29 @@ describe('conta e extrato', () => {
   });
 });
 
+describe('histórico PIX', () => {
+  const PIX = {
+    paymentId: 'p1', status: 'COMPLETED', rejectionReason: null, modality: 'PIX_KEY', keyType: 'CPF', amount: '150.07', currency: 'BRL',
+    recipient: { name: 'Ana Souza', document: '***.982.247-**' }, createdAt: '2026-11-30T15:00:00.000Z',
+  };
+  const ALL = { status: '', from: '', to: '' } as const;
+
+  it('cada intenção traz a modalidade: chave, Copia e Cola ou QR estático', async () => {
+    const items = (['PIX_KEY', 'PIX_COPY_PASTE', 'PIX_QR_STATIC'] as const).map((modality, i) => ({ ...PIX, paymentId: `p${String(i)}`, modality }));
+    const s = setup({ 'GET /pix/payments': { body: { items, nextCursor: null } } });
+    const page = await s.api.pixPayments('', ALL);
+    expect(page.items.map((p) => p.modality)).toEqual(['PIX_KEY', 'PIX_COPY_PASTE', 'PIX_QR_STATIC']);
+  });
+
+  it.each([{ ...PIX, modality: 'BOLETO' }, { ...PIX, modality: null }, Object.fromEntries(Object.entries(PIX).filter(([k]) => k !== 'modality'))])(
+    'modalidade fora do contrato nunca vira dado parcial: %j',
+    async (item) => {
+      const s = setup({ 'GET /pix/payments': { body: { items: [item], nextCursor: null } } });
+      expect((await failure(s.api.pixPayments('', ALL))).code).toBe('UNEXPECTED_RESPONSE');
+    },
+  );
+});
+
 const WS = workspaceBody();
 
 describe('turma e solicitações', () => {
