@@ -56,7 +56,7 @@ interface Case {
   readonly pathMatcher?: ReturnType<typeof fromProviderState<string>>;
   readonly query?: Record<string, string>;
   readonly headers?: Headers;
-  readonly body?: Record<string, string | number>;
+  readonly body?: Record<string, unknown>;
   readonly response: { status: number; headers?: Headers; body?: unknown };
   /** Cookie que o navegador enviaria. */
   readonly cookie?: string;
@@ -122,8 +122,19 @@ const R_REJECT = '9b000000-0000-4000-8000-000000000003';
 const R_DECIDED = '9b000000-0000-4000-8000-000000000004';
 const R_TAKEN = '9b000000-0000-4000-8000-000000000005';
 const ws = (id: string) => `${LIST}/${id}`;
-const versioned = (name: string, state: string, path: string, body: Record<string, string | number>, response: Case['response'], run: Case['run'], rest: Partial<Case>): Case => ({
+const versioned = (name: string, state: string, path: string, body: Record<string, unknown>, response: Case['response'], run: Case['run'], rest: Partial<Case>): Case => ({
   name, state, method: 'PATCH', path, headers: { ...jsonRequest, ...sessionCookie, ...csrf }, body, response, cookie: SESSION, run, ...rest,
+});
+// Configuração educacional: catálogo de produção sem defeitos, então as listas vêm vazias.
+const WS_EDU = '9a000000-0000-4000-8000-000000000009';
+const WS_EDU_ALL = '9a000000-0000-4000-8000-00000000000a';
+const WS_EDU_CONTROLLED = '9a000000-0000-4000-8000-00000000000b';
+const WS_EDU_CODE = '9a000000-0000-4000-8000-00000000000c';
+const WS_EDU_CONFLICT = '9a000000-0000-4000-8000-00000000000d';
+const EDU_STATE = 'sessão de facilitador com turmas na configuração educacional inicial';
+const educationBody = (id: string, revision: number, mode: string, preset: unknown) => ({
+  workspaceId: id, revision: integer(revision), catalogVersion: regex('^[0-9]{4}\\.(0[1-9]|1[0-2])\\.[1-9][0-9]{0,3}$', '2026.11.1'), stale: boolean(false),
+  mode, preset, enabledDefectIds: [], environment: regex('^(ISOLATED|SHARED)$', 'ISOLATED'), availableDefectIds: [],
 });
 const policyBody = (id: string) => ({ workspaceId: id, mode: regex('^(AUTOMATIC|MANUAL)$', 'MANUAL'), revision: integer(1) });
 const clockBody = (id: string, date: string) => ({ workspaceId: id, date: regex('^[0-9]{4}-[0-9]{2}-[0-9]{2}$', date), revision: integer(1), timeZone: 'America/Sao_Paulo' });
@@ -339,6 +350,19 @@ const CASES: Case[] = [
   versioned('alterar relógio', 'sessão de facilitador com turma na revisão inicial', `${ws(WS_CLOCK)}/clock`, { baseRevision: 0, date: '2030-06-15' }, ok(clockBody(WS_CLOCK, '2030-06-15')), (api) => api.changeClock(WS_CLOCK, 0, '2030-06-15'), { expected: { date: '2030-06-15', revision: 1 } }),
   versioned('alterar relógio fora da faixa', 'sessão de facilitador', `${ws(WORKSPACE)}/clock`, { baseRevision: 0, date: '1999-12-31' }, problem(422, 'CLOCK_DATE_INVALID'), (api) => api.changeClock(WORKSPACE, 0, '1999-12-31'), { error: { code: 'CLOCK_DATE_INVALID' } }),
   versioned('alterar relógio com revisão antiga', 'sessão de facilitador com relógio já alterado', `${ws(WS_CLOCK_CONFLICT)}/clock`, { baseRevision: 0, date: '2030-06-15' }, problem(409, 'CLOCK_CONFLICT'), (api) => api.changeClock(WS_CLOCK_CONFLICT, 0, '2030-06-15'), { error: { code: 'CLOCK_CONFLICT' } }),
+  read('configuração educacional inicial', EDU_STATE, `${ws(WS_EDU)}/flags`, ok(educationBody(WS_EDU, 0, 'STUDENT', { kind: 'NONE' })), (api) => api.educationalConfig(WS_EDU), {
+    expected: { revision: 0, stale: false, mode: 'STUDENT', preset: 'NONE', enabledDefectIds: [], availableDefectIds: [] },
+  }),
+  versioned('ativar todos os defeitos permitidos', EDU_STATE, `${ws(WS_EDU_ALL)}/flags`, { baseRevision: 0, configuration: { mode: 'STUDENT', preset: { kind: 'ALL' } } }, ok(educationBody(WS_EDU_ALL, 1, 'STUDENT', { kind: 'ALL' })),
+    (api) => api.changeEducationalConfig(WS_EDU_ALL, 0, { mode: 'STUDENT', preset: { kind: 'ALL' } }), { expected: { revision: 1, preset: 'ALL' } }),
+  versioned('seleção controlada vazia', EDU_STATE, `${ws(WS_EDU_CONTROLLED)}/flags`, { baseRevision: 0, configuration: { mode: 'CONTROLLED', enabledDefectIds: [] } }, ok(educationBody(WS_EDU_CONTROLLED, 1, 'CONTROLLED', null)),
+    (api) => api.changeEducationalConfig(WS_EDU_CONTROLLED, 0, { mode: 'CONTROLLED', enabledDefectIds: [] }), { expected: { revision: 1, mode: 'CONTROLLED', preset: null } }),
+  versioned('código de laboratório desconhecido', EDU_STATE, `${ws(WS_EDU_CODE)}/flags`, { baseRevision: 0, configuration: { mode: 'STUDENT', preset: { kind: 'LAB', code: 'ZZZZ-ZZZZ-ZZZZ' } } }, problem(422, 'EDUCATIONAL_CONFIG_INVALID'),
+    (api) => api.changeEducationalConfig(WS_EDU_CODE, 0, { mode: 'STUDENT', preset: { kind: 'LAB', code: 'ZZZZ-ZZZZ-ZZZZ' } }), { error: { code: 'EDUCATIONAL_CONFIG_INVALID' } }),
+  versioned('configuração educacional com revisão antiga', 'sessão de facilitador com configuração educacional já alterada', `${ws(WS_EDU_CONFLICT)}/flags`, { baseRevision: 0, configuration: { mode: 'STUDENT', preset: { kind: 'NONE' } } }, problem(409, 'CONFIGURATION_CONFLICT'),
+    (api) => api.changeEducationalConfig(WS_EDU_CONFLICT, 0, { mode: 'STUDENT', preset: { kind: 'NONE' } }), { error: { code: 'CONFIGURATION_CONFLICT' } }),
+  read('configuração educacional pelo cliente', 'sessão de cliente', `${ws(WORKSPACE)}/flags`, problem(403, 'ACCESS_DENIED'), (api) => api.educationalConfig(WORKSPACE), { error: { code: 'ACCESS_DENIED' } }),
+  read('configuração educacional sem vínculo', 'sessão de facilitador sem vínculo', `${ws(WORKSPACE)}/flags`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.educationalConfig(WORKSPACE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('solicitações pendentes', 'sessão de facilitador com solicitação pendente', `${ws(WORKSPACE)}/onboarding-requests`, ok({ items: eachLike(requestItem), nextOffset: null }), (api) => api.onboardingRequests(WORKSPACE, 'PENDING', 0), { query: { status: 'PENDING', offset: '0' }, expected: { items: [{ requestId: R_LISTED, status: 'PENDING', name: 'Pessoa Listada', decidedAt: null }], next: null } }),
   read('todas as solicitações', 'sessão de facilitador com turma de uma solicitação', `${ws(WS_ALL)}/onboarding-requests`, ok({ items: eachLike(requestItem), nextOffset: null }), (api) => api.onboardingRequests(WS_ALL, null, 0), { query: { offset: '0' }, expected: { next: null } }),
   decide('aprovar solicitação', 'sessão de facilitador com solicitação pendente', R_APPROVE, 'approve', ok({ workspaceId: WORKSPACE, requestId: R_APPROVE, status: 'APPROVED' }), { expected: 'APPROVED' }),

@@ -25,8 +25,10 @@ const GATEWAY = new Set([502, 503, 504]);
 
 /** Recebe o corpo e o status: a repetição de uma escrita idempotente pode vir só pelo status (200 × 201). */
 export type Parser<T> = (value: unknown, status: number) => T;
-/** Corpo JSON das escritas: só texto e inteiros (revisões); nunca dinheiro como número. */
-export type Body = Readonly<Record<string, string | number>>;
+/** Valor do corpo: texto, inteiro (revisões), lista de textos ou objeto aninhado; nunca dinheiro como número. */
+export type BodyValue = string | number | readonly string[] | { readonly [key: string]: BodyValue };
+/** Corpo JSON das escritas. */
+export type Body = Readonly<Record<string, BodyValue>>;
 type WriteMethod = 'POST' | 'PATCH' | 'DELETE';
 
 export interface HttpOptions {

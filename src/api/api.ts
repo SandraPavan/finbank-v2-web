@@ -37,6 +37,26 @@ export interface OnboardingPolicy {
   readonly revision: number;
 }
 
+export type EducationalMode = 'STUDENT' | 'CONTROLLED';
+export type EducationalPreset = 'NONE' | 'ALL' | 'LAB';
+
+/** Configuração educacional vigente da turma, como a API resolveu. */
+export interface EducationalConfig {
+  readonly revision: number;
+  readonly stale: boolean;
+  readonly mode: EducationalMode;
+  /** null em CONTROLLED. */
+  readonly preset: EducationalPreset | null;
+  readonly enabledDefectIds: readonly string[];
+  readonly environment: 'ISOLATED' | 'SHARED';
+  readonly availableDefectIds: readonly string[];
+}
+
+/** O que a pessoa escolheu; o código de laboratório só existe no corpo do envio. */
+export type EducationalChoice =
+  | { readonly mode: 'STUDENT'; readonly preset: { readonly kind: 'NONE' } | { readonly kind: 'ALL' } | { readonly kind: 'LAB'; readonly code: string } }
+  | { readonly mode: 'CONTROLLED'; readonly enabledDefectIds: readonly string[] };
+
 export interface SimulationClock {
   /** `YYYY-MM-DD`, sem fuso. */
   readonly date: string;
@@ -394,6 +414,39 @@ function policy(value: unknown): OnboardingPolicy {
 function clock(value: unknown): SimulationClock {
   const body = record(value);
   return { date: businessDate(body['date']), revision: revision(body['revision']) };
+}
+
+const DEFECT_ID = /^d-[0-9a-f]{16}$/;
+
+function defectIds(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError('lista esperada');
+  }
+  return value.map((id) => {
+    if (typeof id !== 'string' || !DEFECT_ID.test(id)) {
+      throw new TypeError('identificador de defeito esperado');
+    }
+    return id;
+  });
+}
+
+function educationalConfig(value: unknown): EducationalConfig {
+  const body = record(value);
+  const mode = oneOf(body['mode'], ['STUDENT', 'CONTROLLED']);
+  const rawPreset = body['preset'];
+  const preset = rawPreset === null ? null : oneOf(record(rawPreset)['kind'], ['NONE', 'ALL', 'LAB']);
+  if ((mode === 'STUDENT') !== (preset !== null)) {
+    throw new TypeError('preset incoerente com o modo');
+  }
+  return {
+    revision: revision(body['revision']),
+    stale: flag(body['stale']),
+    mode,
+    preset,
+    enabledDefectIds: defectIds(body['enabledDefectIds']),
+    environment: oneOf(body['environment'], ['ISOLATED', 'SHARED']),
+    availableDefectIds: defectIds(body['availableDefectIds']),
+  };
 }
 
 const ENROLLMENT_CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
@@ -808,6 +861,14 @@ export class Api {
 
   changeClock(workspaceId: string, baseRevision: number, date: string): Promise<SimulationClock> {
     return this.http.patch(`${workspacePath(workspaceId)}/clock`, { baseRevision, date }, clock);
+  }
+
+  educationalConfig(workspaceId: string): Promise<EducationalConfig> {
+    return this.http.get(`${workspacePath(workspaceId)}/flags`, educationalConfig);
+  }
+
+  changeEducationalConfig(workspaceId: string, baseRevision: number, configuration: EducationalChoice): Promise<EducationalConfig> {
+    return this.http.patch(`${workspacePath(workspaceId)}/flags`, { baseRevision, configuration }, educationalConfig);
   }
 
   /** `status` null lista todas. */
