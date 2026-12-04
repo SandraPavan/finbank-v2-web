@@ -13,7 +13,11 @@ import HomeView from './views/HomeView.vue';
 import MessageView from './views/MessageView.vue';
 import OnboardingRequestsView from './views/OnboardingRequestsView.vue';
 import OnboardingStatusView from './views/OnboardingStatusView.vue';
+import NotificationsView from './views/NotificationsView.vue';
 import OnboardingView from './views/OnboardingView.vue';
+import PixAutomaticDetailView from './views/PixAutomaticDetailView.vue';
+import PixAutomaticListView from './views/PixAutomaticListView.vue';
+import PixAutomaticRequestView from './views/PixAutomaticRequestView.vue';
 import PixHistoryView from './views/PixHistoryView.vue';
 import PixKeysView from './views/PixKeysView.vue';
 import PixPaymentView from './views/PixPaymentView.vue';
@@ -48,6 +52,10 @@ export const ROUTES: RouteRecordRaw[] = [
   { path: '/inicio/pix/receber', name: 'pix-receive', component: PixReceiveView, meta: { title: 'Receber com código', access: 'CUSTOMER' } },
   { path: '/inicio/pix/codigo', name: 'pix-code-payment', component: PixCodePaymentView, meta: { title: 'Pagar com código', access: 'CUSTOMER' } },
   { path: '/inicio/pix/historico', name: 'pix-history', component: PixHistoryView, meta: { title: 'Histórico PIX', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/automatico', name: 'pix-automatic', component: PixAutomaticListView, meta: { title: 'PIX Automático', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/automatico/nova', name: 'pix-automatic-new', component: PixAutomaticRequestView, meta: { title: 'Pedir autorização de PIX Automático', access: 'CUSTOMER' } },
+  { path: '/inicio/pix/automatico/:authorizationId', name: 'pix-automatic-detail', component: PixAutomaticDetailView, props: true, meta: { title: 'Autorização de PIX Automático', access: 'CUSTOMER' } },
+  { path: '/inicio/notificacoes', name: 'notifications', component: NotificationsView, meta: { title: 'Notificações', access: 'CUSTOMER' } },
   { path: '/inicio/pix/:paymentId', name: 'pix-receipt', component: PixReceiptView, props: true, meta: { title: 'Comprovante de PIX', access: 'CUSTOMER' } },
   { path: '/facilitador/workspaces/nova', name: 'workspace-preparation', component: WorkspacePreparationView, meta: { title: 'Preparar nova turma', access: 'FACILITATOR' } },
   { path: '/facilitador/workspaces', name: 'workspaces', component: WorkspacesView, meta: { title: 'Workspaces', access: 'FACILITATOR' } },

@@ -6,6 +6,7 @@ import App from './App.vue';
 import { createAppRouter } from './router';
 import { Session, SESSION } from './session/session';
 import { TAKE_RETURN } from './support/entry';
+import { NotificationCounter, NOTIFICATIONS } from './support/notifications';
 
 export function bootstrap(history: RouterHistory, options: HttpOptions = {}): { app: VueApp; session: Session; router: ReturnType<typeof createAppRouter>['router'] } {
   const session = new Session(new Api(new Http(options)));
@@ -13,6 +14,7 @@ export function bootstrap(history: RouterHistory, options: HttpOptions = {}): { 
   const app = createApp(App);
   app.provide(SESSION, session);
   app.provide(TAKE_RETURN, takeReturn);
+  app.provide(NOTIFICATIONS, new NotificationCounter(session));
   app.use(router);
   return { app, session, router };
 }

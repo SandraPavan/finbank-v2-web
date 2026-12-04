@@ -335,6 +335,102 @@ export interface ReconciliationOutcome {
 /** Vazio = ativos e encerrados. */
 export type HoldStatusFilter = 'ACTIVE' | 'RELEASED' | '';
 
+export const AUTHORIZATION_STATUSES = ['PENDING', 'ACTIVE', 'REJECTED', 'CANCELLED', 'EXPIRED'] as const;
+export type AuthorizationStatus = (typeof AUTHORIZATION_STATUSES)[number];
+export const AUTHORIZATION_ROLES = ['RECEIVER', 'PAYER'] as const;
+export type AuthorizationRole = (typeof AUTHORIZATION_ROLES)[number];
+export const AUTHORIZATION_ACTORS = ['RECEIVER', 'PAYER', 'SYSTEM'] as const;
+export type AuthorizationActor = (typeof AUTHORIZATION_ACTORS)[number];
+
+/** Autorização de PIX Automático como a API apresenta a quem é parte: papel, estado e termos vêm sempre dela. */
+export interface PixAutomaticAuthorization {
+  readonly authorizationId: string;
+  /** Papel de quem consulta. */
+  readonly role: AuthorizationRole;
+  readonly status: AuthorizationStatus;
+  readonly statusChangedBy: AuthorizationActor | null;
+  readonly description: string;
+  readonly defaultAmount: string;
+  readonly suggestedLimit: string;
+  /** Definido pelo pagador na aprovação; null antes dela. */
+  readonly approvedLimit: string | null;
+  readonly dueDay: number;
+  readonly startDate: string;
+  readonly endDate: string | null;
+  /** A outra parte, mascarada como na prévia do PIX. */
+  readonly counterpart: Recipient;
+  readonly createdAt: string;
+  readonly statusChangedAt: string | null;
+}
+
+/** `replayed`: a mesma solicitação já tinha sido registrada (200). */
+export interface RequestedAuthorization {
+  readonly authorization: PixAutomaticAuthorization;
+  readonly replayed: boolean;
+}
+
+/** Termos propostos pelo recebedor; dinheiro em texto do contrato, datas de negócio `YYYY-MM-DD`. */
+export interface AuthorizationRequestForm {
+  readonly payerKeyType: PixKeyType;
+  readonly payerKey: string;
+  readonly description: string;
+  readonly defaultAmount: string;
+  readonly suggestedLimit: string;
+  readonly dueDay: number;
+  readonly startDate: string;
+  /** null: sem data final. */
+  readonly endDate: string | null;
+}
+
+/** Vazio = todos. */
+export interface AuthorizationFilter {
+  readonly role: AuthorizationRole | '';
+  readonly status: AuthorizationStatus | '';
+}
+
+export const OCCURRENCE_STATUSES = ['SCHEDULED', 'DUE', 'PROCESSING', 'COMPLETED', 'REJECTED', 'CANCELLED'] as const;
+export type OccurrenceStatus = (typeof OCCURRENCE_STATUSES)[number];
+export const EXECUTION_REJECTIONS = ['INSUFFICIENT_FUNDS', 'PAYER_ACCOUNT_BLOCKED', 'RECEIVER_ACCOUNT_BLOCKED', 'PAYER_UNAVAILABLE', 'RECEIVER_UNAVAILABLE'] as const;
+export type ExecutionRejection = (typeof EXECUTION_REJECTIONS)[number];
+
+/** Uma competência da autorização: paga (com a operação) ou rejeitada (com o motivo) quando terminou. */
+export interface PixAutomaticOccurrence {
+  readonly occurrenceId: string;
+  readonly authorizationId: string;
+  readonly competence: string;
+  readonly dueDate: string;
+  readonly amount: string;
+  readonly status: OccurrenceStatus;
+  readonly operationId: string | null;
+  readonly rejectionReason: ExecutionRejection | null;
+}
+
+export const NOTIFICATION_TYPES = [
+  'AUTHORIZATION_REQUESTED',
+  'AUTHORIZATION_APPROVED',
+  'AUTHORIZATION_REJECTED',
+  'AUTHORIZATION_CANCELLED',
+  'AUTHORIZATION_EXPIRED',
+  'OCCURRENCE_UPCOMING',
+  'OCCURRENCE_COMPLETED',
+  'OCCURRENCE_REJECTED',
+] as const;
+/** `UNKNOWN`: tipo que esta versão da interface não conhece; mostrado com uma mensagem genérica. */
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number] | 'UNKNOWN';
+
+/** Notificação interna: só tipo e referências; o texto é montado pela interface, sem dados da outra parte. */
+export interface AppNotification {
+  readonly notificationId: string;
+  readonly type: NotificationType;
+  readonly authorizationId: string;
+  readonly competence: string | null;
+  readonly dueDate: string | null;
+  readonly amount: string | null;
+  readonly rejectionReason: ExecutionRejection | null;
+  readonly createdAt: string;
+  readonly readAt: string | null;
+}
+
 export interface IssuedCredential {
   readonly temporaryCredential: string;
   readonly expiresAt: string;
@@ -780,6 +876,111 @@ function cursorPage<T>(item: (value: unknown) => T): (value: unknown) => Page<T,
   };
 }
 
+const COMPETENCE = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
+
+function competence(value: unknown): string {
+  const raw = text(value);
+  if (!COMPETENCE.test(raw)) {
+    throw new TypeError('competência esperada');
+  }
+  return raw;
+}
+
+function nullableInstant(value: unknown): string | null {
+  return value === null ? null : instant(value);
+}
+
+function pixAutomaticAuthorization(value: unknown): PixAutomaticAuthorization {
+  const body = record(value);
+  oneOf(body['currency'], ['BRL']);
+  oneOf(body['frequency'], ['MONTHLY']);
+  const status = oneOf(body['status'], AUTHORIZATION_STATUSES);
+  const approvedLimit = body['approvedLimit'] === null ? null : money(body['approvedLimit']);
+  const dueDay = integer(body['dueDay']);
+  if (dueDay < 1 || dueDay > 31) {
+    throw new TypeError('dia de vencimento esperado');
+  }
+  return {
+    authorizationId: text(body['authorizationId']),
+    role: oneOf(body['role'], AUTHORIZATION_ROLES),
+    status,
+    statusChangedBy: body['statusChangedBy'] === null ? null : oneOf(body['statusChangedBy'], AUTHORIZATION_ACTORS),
+    description: text(body['description']),
+    defaultAmount: money(body['defaultAmount']),
+    suggestedLimit: money(body['suggestedLimit']),
+    approvedLimit,
+    dueDay,
+    startDate: businessDate(body['startDate']),
+    endDate: body['endDate'] === null ? null : businessDate(body['endDate']),
+    counterpart: recipient(body['counterpart']),
+    createdAt: instant(body['createdAt']),
+    statusChangedAt: nullableInstant(body['statusChangedAt']),
+  };
+}
+
+function pixAutomaticOccurrence(value: unknown): PixAutomaticOccurrence {
+  const body = record(value);
+  oneOf(body['currency'], ['BRL']);
+  const status = oneOf(body['status'], OCCURRENCE_STATUSES);
+  const operationId = nullableText(body['operationId']);
+  const rejectionReason = body['rejectionReason'] === null ? null : oneOf(body['rejectionReason'], EXECUTION_REJECTIONS);
+  if ((status === 'COMPLETED') !== (operationId !== null) || (status === 'REJECTED') !== (rejectionReason !== null)) {
+    throw new TypeError('resultado incoerente com o estado');
+  }
+  return {
+    occurrenceId: text(body['occurrenceId']),
+    authorizationId: text(body['authorizationId']),
+    competence: competence(body['competence']),
+    dueDate: businessDate(body['dueDate']),
+    amount: money(body['amount']),
+    status,
+    operationId,
+    rejectionReason,
+  };
+}
+
+/** Tipo desconhecido não quebra a lista: vira `UNKNOWN`, só com as referências que sempre existem. */
+function appNotification(value: unknown): AppNotification {
+  const body = record(value);
+  const known = NOTIFICATION_TYPES.find((type) => type === body['type']);
+  const common = {
+    notificationId: text(body['notificationId']),
+    authorizationId: text(body['authorizationId']),
+    createdAt: instant(body['createdAt']),
+    readAt: nullableInstant(body['readAt']),
+  };
+  if (known === undefined) {
+    text(body['type']);
+    return { ...common, type: 'UNKNOWN', competence: null, dueDate: null, amount: null, rejectionReason: null };
+  }
+  const occurrence = known.startsWith('OCCURRENCE_');
+  const amount = body['amount'] === null ? null : money(body['amount']);
+  if (amount !== null) {
+    oneOf(body['currency'], ['BRL']);
+  }
+  const rejectionReason = body['rejectionReason'] === null ? null : oneOf(body['rejectionReason'], EXECUTION_REJECTIONS);
+  const result: AppNotification = {
+    ...common,
+    type: known,
+    competence: body['competence'] === null ? null : competence(body['competence']),
+    dueDate: body['dueDate'] === null ? null : businessDate(body['dueDate']),
+    amount,
+    rejectionReason,
+  };
+  if (occurrence !== (result.competence !== null && result.dueDate !== null && result.amount !== null) || (known === 'OCCURRENCE_REJECTED') !== (rejectionReason !== null)) {
+    throw new TypeError('notificação incoerente com o tipo');
+  }
+  return result;
+}
+
+function count(value: unknown, field: string): number {
+  const n = integer(record(value)[field]);
+  if (n < 0) {
+    throw new TypeError('contagem esperada');
+  }
+  return n;
+}
+
 /** Parâmetros de consulta só com o que foi preenchido. */
 function query(params: Readonly<Record<string, string>>): string {
   const filled = Object.entries(params).filter(([, value]) => value !== '');
@@ -1100,6 +1301,72 @@ export class Api {
   /** Bloqueios de integridade da turma, somente leitura. */
   integrityHolds(workspaceId: string, status: HoldStatusFilter, cursor: string): Promise<Page<IntegrityHold, string>> {
     return this.http.get(`${workspacePath(workspaceId)}/integrity-holds${query({ status, cursor })}`, cursorPage(integrityHold));
+  }
+  /** Autorizações em que o cliente é recebedor ou pagador, da mais recente para a mais antiga. */
+  pixAutomaticAuthorizations(cursor: string, filter: AuthorizationFilter): Promise<Page<PixAutomaticAuthorization, string>> {
+    return this.http.get(`/pix/automatic/authorizations${query({ role: filter.role, status: filter.status, cursor })}`, cursorPage(pixAutomaticAuthorization));
+  }
+
+  /** Solicitação pelo recebedor; a chave identifica a intenção e se repete nas novas tentativas dela. */
+  requestPixAutomaticAuthorization(form: AuthorizationRequestForm, idempotencyKey: string): Promise<RequestedAuthorization> {
+    const { endDate, ...rest } = form;
+    const body = endDate === null ? rest : { ...rest, endDate };
+    return this.http.post('/pix/automatic/authorizations', body, (value, status) => {
+      if (status !== 200 && status !== 201) {
+        throw new TypeError('status de solicitação inesperado');
+      }
+      const authorization = pixAutomaticAuthorization(value);
+      if (authorization.role !== 'RECEIVER') {
+        throw new TypeError('solicitação sem o papel de recebedor');
+      }
+      return { authorization, replayed: status === 200 };
+    }, idempotencyKey);
+  }
+
+  pixAutomaticAuthorization(authorizationId: string): Promise<PixAutomaticAuthorization> {
+    return this.http.get(`/pix/automatic/authorizations/${segment(authorizationId)}`, pixAutomaticAuthorization);
+  }
+
+  /** Aprovação pelo pagador com o limite escolhido; repetir a mesma decisão devolve o estado atual. */
+  approvePixAutomaticAuthorization(authorizationId: string, approvedLimit: string): Promise<PixAutomaticAuthorization> {
+    return this.http.post(`/pix/automatic/authorizations/${segment(authorizationId)}/approve`, { approvedLimit }, pixAutomaticAuthorization);
+  }
+
+  rejectPixAutomaticAuthorization(authorizationId: string): Promise<PixAutomaticAuthorization> {
+    return this.http.post(`/pix/automatic/authorizations/${segment(authorizationId)}/reject`, undefined, pixAutomaticAuthorization);
+  }
+
+  cancelPixAutomaticAuthorization(authorizationId: string): Promise<PixAutomaticAuthorization> {
+    return this.http.post(`/pix/automatic/authorizations/${segment(authorizationId)}/cancel`, undefined, pixAutomaticAuthorization);
+  }
+
+  /** Ocorrências da autorização, do vencimento mais recente para o mais antigo. */
+  pixAutomaticOccurrences(authorizationId: string, cursor: string): Promise<Page<PixAutomaticOccurrence, string>> {
+    return this.http.get(`/pix/automatic/authorizations/${segment(authorizationId)}/occurrences${query({ cursor })}`, cursorPage(pixAutomaticOccurrence));
+  }
+
+  /** Ajuste do valor de uma competência pelo recebedor; o mesmo valor devolve o estado atual. */
+  adjustPixAutomaticOccurrence(occurrenceId: string, amount: string): Promise<PixAutomaticOccurrence> {
+    return this.http.patch(`/pix/automatic/occurrences/${segment(occurrenceId)}/amount`, { amount }, pixAutomaticOccurrence);
+  }
+
+  /** Notificações do próprio cliente, da mais recente para a mais antiga. */
+  notifications(cursor: string, unreadOnly: boolean): Promise<Page<AppNotification, string>> {
+    return this.http.get(`/notifications${query({ unread: unreadOnly ? 'true' : '', cursor })}`, cursorPage(appNotification));
+  }
+
+  unreadNotifications(): Promise<number> {
+    return this.http.get('/notifications/unread-count', (value) => count(value, 'unread'));
+  }
+
+  /** Já lida: devolve como está, com a primeira leitura. */
+  readNotification(notificationId: string): Promise<AppNotification> {
+    return this.http.post(`/notifications/${segment(notificationId)}/read`, undefined, appNotification);
+  }
+
+  /** Quantas foram marcadas agora; repetir devolve zero. */
+  readAllNotifications(): Promise<number> {
+    return this.http.post('/notifications/read-all', undefined, (value) => count(value, 'updated'));
   }
 }
 

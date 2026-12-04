@@ -161,7 +161,8 @@ describe('sessão e guardas', () => {
   it('perfil errado mostra sem acesso e não consulta dados', async () => {
     const s = await start('/facilitador/workspaces', CUSTOMER);
     expect(s.find('message')?.textContent).toContain('não tem acesso');
-    expect(s.calls).toHaveLength(1);
+    // A contagem de não lidas do cabeçalho é aviso da sessão, não dado da tela.
+    expect(s.calls.filter((c) => c.path !== '/notifications/unread-count')).toHaveLength(1);
     expect((await start('/inicio', FACILITATOR)).find('message')?.textContent).toContain('não tem acesso');
   });
 
@@ -233,7 +234,7 @@ describe('senha', () => {
     await s.submit();
     expect(s.find('error-repeat-password')?.textContent).toContain('não coincidem');
     expect(document.activeElement).toBe(s.find('field-repeat-password'));
-    expect(s.calls).toHaveLength(1);
+    expect(s.calls.filter((c) => c.path !== '/notifications/unread-count')).toHaveLength(1);
   });
 
   async function changeWith(answer: Answer) {

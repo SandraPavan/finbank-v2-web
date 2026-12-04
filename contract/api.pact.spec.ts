@@ -280,6 +280,44 @@ const holdBody = {
   createdAt: regex(ISO, '2026-11-30T15:00:00.000Z'), status: 'ACTIVE', releasedAt: null, releaseRunId: null, releaseJustification: null,
 };
 
+// PIX Automático e notificações (DEV-060): recebedor e pagador próprios dos estados; cada estado cria por HTTP real a
+// autorização que a interação usa e devolve os identificadores (registros não são apagáveis).
+const AUTO = `${A}/pix/automatic`;
+const NOTIFICATIONS = `${A}/notifications`;
+const AUTH_EXAMPLE = '9e000000-0000-4000-8000-000000000301';
+const OCC_EXAMPLE = '9e000000-0000-4000-8000-000000000302';
+const NOTIFICATION_EXAMPLE = '9e000000-0000-4000-8000-000000000303';
+const AUTH_ABSENT = '9e000000-0000-4000-8000-0000000003ff';
+const NOTIFICATION_ABSENT = '9e000000-0000-4000-8000-0000000003fe';
+const PAYER_EMAIL = 'pagador@contrato.test';
+const AUTO_STATE_RECEIVER = 'sessão de cliente recebedor com chave do pagador';
+const AUTO_STATE_PENDING_PAYER = 'sessão de cliente pagador com solicitação pendente';
+const AUTO_STATE_ACTIVE_RECEIVER = 'sessão de cliente recebedor com autorização ativa e competência agendada';
+const AUTO_STATE_NOTIFIED = 'sessão de cliente pagador com notificações entregues';
+const DATE = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
+const autoTerms = { payerKeyType: 'EMAIL', payerKey: PAYER_EMAIL, description: 'Assinatura de contrato', defaultAmount: '10.00', suggestedLimit: '20.00', dueDay: 5, startDate: '2090-01-10' } as const;
+const autoForm = { ...autoTerms, endDate: null };
+/** O pagador vê o recebedor com o CPF mascarado; o recebedor vê o pagador sem cadastro (e-mail mascarado, sem documento). */
+const autoBody = (role: 'RECEIVER' | 'PAYER', status: string, changedBy: string | null, approvedLimit: string | null) => ({
+  authorizationId: regex(`^${UUID}$`, AUTH_EXAMPLE), role, status, statusChangedBy: changedBy, frequency: 'MONTHLY', description: 'Assinatura de contrato',
+  defaultAmount: money('10.00'), suggestedLimit: money('20.00'), approvedLimit: approvedLimit === null ? null : money(approvedLimit), currency: 'BRL', dueDay: integer(5),
+  startDate: '2090-01-10', endDate: null,
+  counterpart: role === 'PAYER' ? pixRecipient : { name: string('p***@contrato.test'), document: null },
+  createdAt: regex(ISO, '2026-12-04T12:00:00.000Z'), statusChangedAt: changedBy === null ? null : regex(ISO, '2026-12-04T12:00:00.000Z'),
+});
+const occurrenceBody = (amount: string) => ({
+  occurrenceId: regex(`^${UUID}$`, OCC_EXAMPLE), authorizationId: regex(`^${UUID}$`, AUTH_EXAMPLE), competence: regex('^[0-9]{4}-(0[1-9]|1[0-2])$', '2090-02'),
+  dueDate: regex(DATE, '2090-02-05'), amount: money(amount), currency: 'BRL', status: 'SCHEDULED', operationId: null, rejectionReason: null,
+});
+const notificationBody = (readAt: boolean) => ({
+  notificationId: regex(`^${UUID}$`, NOTIFICATION_EXAMPLE), type: 'AUTHORIZATION_REQUESTED', authorizationId: regex(`^${UUID}$`, AUTH_EXAMPLE),
+  competence: null, dueDate: null, amount: null, currency: null, rejectionReason: null, createdAt: regex(ISO, '2026-12-04T12:00:00.000Z'),
+  readAt: readAt ? regex(ISO, '2026-12-04T12:00:00.000Z') : null,
+});
+const autoPath = (suffix = '') => fromProviderState(`${AUTO}/authorizations/\${authorizationId}${suffix}`, `${AUTO}/authorizations/${AUTH_EXAMPLE}${suffix}`);
+const requestCase = (name: string, body: Record<string, unknown>, idem: string, response: Case['response'], rest: Partial<Case>): Case =>
+  write(name, AUTO_STATE_RECEIVER, `${AUTO}/authorizations`, response, (api) => api.requestPixAutomaticAuthorization({ ...autoForm, ...body } as never, idem), { body: { ...autoTerms, ...body }, headers: keyed(idem), ...rest });
+
 const CASES: Case[] = [
   login('customer', 'login de cliente', 'cliente com senha', customerLogin, ok(opened('CUSTOMER')), asCustomer, { expected: { profile: 'CUSTOMER', passwordChangeRequired: false } }),
   login('customer', 'login de cliente recusado', 'cliente com outra senha', customerLogin, problem(401, 'AUTH_INVALID_CREDENTIALS'), asCustomer, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
@@ -510,6 +548,76 @@ const CASES: Case[] = [
   confirmCase('confirmar PIX com bloqueio de integridade', 'sessão de cliente com bloqueio de integridade e chave de destinatário', '1.00', HELD_PAYMENT_KEY, {
     status: 201, headers: json, body: pixPaymentBody('REJECTED', 'INTEGRITY_HOLD', '1.00'),
   }, { expected: { replayed: false, payment: { status: 'REJECTED', rejectionReason: 'INTEGRITY_HOLD' } } }),
+  requestCase('pedir autorização de PIX Automático', {}, 'chave-contrato-auto-1', { status: 201, headers: json, body: autoBody('RECEIVER', 'PENDING', null, null) }, {
+    expected: { replayed: false, authorization: { role: 'RECEIVER', status: 'PENDING', approvedLimit: null, counterpart: { document: null } } },
+  }),
+  requestCase('pedir autorização para chave inexistente', { payerKey: 'ninguem@contrato.test' }, 'chave-contrato-auto-2', problem(404, 'PIX_KEY_NOT_FOUND'), { error: { code: 'PIX_KEY_NOT_FOUND' } }),
+  requestCase('pedir autorização para a própria chave', { payerKeyType: 'CPF', payerKey: PAYEE_CPF }, 'chave-contrato-auto-3', problem(422, 'PIX_AUTOMATIC_SELF_AUTHORIZATION'), {
+    error: { code: 'PIX_AUTOMATIC_SELF_AUTHORIZATION' },
+  }),
+  read('autorizações do recebedor', AUTO_STATE_ACTIVE_RECEIVER, `${AUTO}/authorizations`, ok({ items: eachLike(autoBody('RECEIVER', 'ACTIVE', 'PAYER', '15.00')), nextCursor: null }),
+    (api) => api.pixAutomaticAuthorizations('', { role: 'RECEIVER', status: 'ACTIVE' }), { query: { role: 'RECEIVER', status: 'ACTIVE' }, expected: { items: [{ role: 'RECEIVER', status: 'ACTIVE', approvedLimit: '15.00' }], next: null } }),
+  {
+    ...read('autorização pendente vista pelo pagador', AUTO_STATE_PENDING_PAYER, `${AUTO}/authorizations/${AUTH_EXAMPLE}`, ok(autoBody('PAYER', 'PENDING', null, null)),
+      (api) => api.pixAutomaticAuthorization(AUTH_EXAMPLE), { expected: { role: 'PAYER', status: 'PENDING', counterpart: { name: 'Pessoa Recebedora', document: '***.602.380-**' } } }),
+    pathMatcher: autoPath(),
+  },
+  read('autorização inexistente ou alheia', AUTO_STATE_RECEIVER, `${AUTO}/authorizations/${AUTH_ABSENT}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.pixAutomaticAuthorization(AUTH_ABSENT), {
+    error: { code: 'RESOURCE_NOT_FOUND' },
+  }),
+  {
+    ...write('aprovar autorização', AUTO_STATE_PENDING_PAYER, `${AUTO}/authorizations/${AUTH_EXAMPLE}/approve`, ok(autoBody('PAYER', 'ACTIVE', 'PAYER', '15.00')),
+      (api) => api.approvePixAutomaticAuthorization(AUTH_EXAMPLE, '15.00'), { body: { approvedLimit: '15.00' }, expected: { status: 'ACTIVE', approvedLimit: '15.00' } }),
+    pathMatcher: autoPath('/approve'),
+  },
+  {
+    ...write('aprovar com limite fora da faixa', AUTO_STATE_PENDING_PAYER, `${AUTO}/authorizations/${AUTH_EXAMPLE}/approve`, problem(422, 'PIX_AUTOMATIC_LIMIT_OUT_OF_RANGE'),
+      (api) => api.approvePixAutomaticAuthorization(AUTH_EXAMPLE, '25.00'), { body: { approvedLimit: '25.00' }, error: { code: 'PIX_AUTOMATIC_LIMIT_OUT_OF_RANGE' } }),
+    pathMatcher: autoPath('/approve'),
+  },
+  {
+    ...write('rejeitar autorização', AUTO_STATE_PENDING_PAYER, `${AUTO}/authorizations/${AUTH_EXAMPLE}/reject`, ok(autoBody('PAYER', 'REJECTED', 'PAYER', null)),
+      (api) => api.rejectPixAutomaticAuthorization(AUTH_EXAMPLE), { expected: { status: 'REJECTED' } }),
+    pathMatcher: autoPath('/reject'),
+  },
+  {
+    ...write('pagador cancela solicitação pendente', AUTO_STATE_PENDING_PAYER, `${AUTO}/authorizations/${AUTH_EXAMPLE}/cancel`, problem(409, 'INVALID_STATE_TRANSITION'),
+      (api) => api.cancelPixAutomaticAuthorization(AUTH_EXAMPLE), { error: { code: 'INVALID_STATE_TRANSITION' } }),
+    pathMatcher: autoPath('/cancel'),
+  },
+  {
+    ...write('recebedor cancela autorização ativa', AUTO_STATE_ACTIVE_RECEIVER, `${AUTO}/authorizations/${AUTH_EXAMPLE}/cancel`, ok(autoBody('RECEIVER', 'CANCELLED', 'RECEIVER', '15.00')),
+      (api) => api.cancelPixAutomaticAuthorization(AUTH_EXAMPLE), { expected: { status: 'CANCELLED', statusChangedBy: 'RECEIVER' } }),
+    pathMatcher: autoPath('/cancel'),
+  },
+  {
+    ...read('competências da autorização', AUTO_STATE_ACTIVE_RECEIVER, `${AUTO}/authorizations/${AUTH_EXAMPLE}/occurrences`, ok({ items: eachLike(occurrenceBody('10.00')), nextCursor: null }),
+      (api) => api.pixAutomaticOccurrences(AUTH_EXAMPLE, ''), { expected: { items: [{ status: 'SCHEDULED', amount: '10.00', operationId: null }], next: null } }),
+    pathMatcher: autoPath('/occurrences'),
+  },
+  {
+    ...write('ajustar valor da competência', AUTO_STATE_ACTIVE_RECEIVER, `${AUTO}/occurrences/${OCC_EXAMPLE}/amount`, ok(occurrenceBody('12.00')),
+      (api) => api.adjustPixAutomaticOccurrence(OCC_EXAMPLE, '12.00'), { method: 'PATCH', body: { amount: '12.00' }, expected: { amount: '12.00', status: 'SCHEDULED' } }),
+    pathMatcher: fromProviderState(`${AUTO}/occurrences/\${occurrenceId}/amount`, `${AUTO}/occurrences/${OCC_EXAMPLE}/amount`),
+  },
+  {
+    ...write('ajustar valor acima do limite', AUTO_STATE_ACTIVE_RECEIVER, `${AUTO}/occurrences/${OCC_EXAMPLE}/amount`, problem(422, 'PIX_AUTOMATIC_AMOUNT_ABOVE_LIMIT'),
+      (api) => api.adjustPixAutomaticOccurrence(OCC_EXAMPLE, '16.00'), { method: 'PATCH', body: { amount: '16.00' }, error: { code: 'PIX_AUTOMATIC_AMOUNT_ABOVE_LIMIT' } }),
+    pathMatcher: fromProviderState(`${AUTO}/occurrences/\${occurrenceId}/amount`, `${AUTO}/occurrences/${OCC_EXAMPLE}/amount`),
+  },
+  read('notificações do cliente', AUTO_STATE_NOTIFIED, NOTIFICATIONS, ok({ items: eachLike(notificationBody(false)), nextCursor: null }), (api) => api.notifications('', true), {
+    query: { unread: 'true' }, expected: { items: [{ type: 'AUTHORIZATION_REQUESTED', readAt: null, amount: null }], next: null },
+  }),
+  read('contagem de não lidas', AUTO_STATE_NOTIFIED, `${NOTIFICATIONS}/unread-count`, ok({ unread: integer(1) }), (api) => api.unreadNotifications(), { expected: 1 }),
+  {
+    ...write('marcar notificação como lida', AUTO_STATE_NOTIFIED, `${NOTIFICATIONS}/${NOTIFICATION_EXAMPLE}/read`, ok(notificationBody(true)),
+      (api) => api.readNotification(NOTIFICATION_EXAMPLE), { expected: { type: 'AUTHORIZATION_REQUESTED', authorizationId: AUTH_EXAMPLE } }),
+    pathMatcher: fromProviderState(`${NOTIFICATIONS}/\${notificationId}/read`, `${NOTIFICATIONS}/${NOTIFICATION_EXAMPLE}/read`),
+  },
+  write('marcar notificação inexistente', AUTO_STATE_NOTIFIED, `${NOTIFICATIONS}/${NOTIFICATION_ABSENT}/read`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.readNotification(NOTIFICATION_ABSENT), {
+    error: { code: 'RESOURCE_NOT_FOUND' },
+  }),
+  write('marcar todas como lidas', AUTO_STATE_NOTIFIED, `${NOTIFICATIONS}/read-all`, ok({ updated: integer(1) }), (api) => api.readAllNotifications(), { expected: 1 }),
 ];
 
 /** Cliente da aplicação com o que o navegador faria: cookie anexado e token já obtido. */
@@ -540,7 +648,7 @@ describe('contrato da interface com a API', () => {
       const result = item.run(client(server.url, item));
       if (item.error !== undefined) {
         await expect(result).rejects.toMatchObject(item.error);
-      } else if (item.expected === undefined || typeof item.expected === 'string') {
+      } else if (item.expected === undefined || typeof item.expected !== 'object') {
         expect(await result).toBe(item.expected);
       } else {
         expect(await result).toMatchObject(item.expected as object);

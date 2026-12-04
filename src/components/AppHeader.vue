@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useSession } from '../session/session';
 import { type Problem, problemOf } from '../support/problems';
 import { TEXTS } from '../texts';
+import NotificationBadge from './NotificationBadge.vue';
 import ProblemMessage from './ProblemMessage.vue';
 
 const session = useSession();
@@ -32,6 +33,7 @@ async function leave(all: boolean): Promise<void> {
   <header class="site-header">
     <p class="brand">{{ TEXTS.product }}</p>
     <nav v-if="session.state.status === 'active' || session.state.status === 'restricted'" aria-label="Sessão">
+      <NotificationBadge v-if="session.state.status === 'active' && session.state.profile === 'CUSTOMER'" />
       <RouterLink v-if="session.state.status === 'active'" :to="{ name: 'change-password' }" data-testid="nav-change-password">Trocar senha</RouterLink>
       <button type="button" class="secondary" data-testid="logout" :aria-disabled="busy" @click="leave(false)">Sair</button>
       <button type="button" class="secondary" data-testid="logout-all" :aria-disabled="busy" @click="leave(true)">Sair de todas as sessões</button>

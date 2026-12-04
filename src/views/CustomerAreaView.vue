@@ -61,6 +61,8 @@ onUnmounted(() => {
         <RouterLink :to="{ name: 'pix-receive' }" data-testid="pix-receive-link">Receber com código</RouterLink>
         <RouterLink :to="{ name: 'pix-history' }" data-testid="pix-history-link">Histórico PIX</RouterLink>
         <RouterLink :to="{ name: 'pix-keys' }" data-testid="pix-keys-link">Minhas chaves PIX</RouterLink>
+        <RouterLink :to="{ name: 'pix-automatic' }" data-testid="pix-automatic-link">PIX Automático</RouterLink>
+        <RouterLink :to="{ name: 'notifications' }" data-testid="notifications-link">Notificações</RouterLink>
       </p>
     </template>
   </section>

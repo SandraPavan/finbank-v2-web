@@ -61,3 +61,8 @@ tr.rejected th::before { content: '✕ '; }
   a { color: #000; text-decoration: none; }
   .receipt { border: 1px solid #000; padding: 1rem; }
 }
+.badge { display: inline-block; min-width: 1.5em; margin-left: 0.35em; padding: 0 0.4em; border-radius: 1em; background: #a40e26; color: #fff; font-size: 0.85em; text-align: center; }
+.unread { font-weight: 600; }
+.unread::before { content: '● '; color: #a40e26; }
+.plain-list { list-style: none; padding: 0; margin: 0 0 1rem; max-width: 48rem; }
+.plain-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid #d0d4dc; }
