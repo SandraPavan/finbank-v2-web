@@ -405,6 +405,46 @@ export interface PixAutomaticOccurrence {
   readonly rejectionReason: ExecutionRejection | null;
 }
 
+/** Classes neutras de falha técnica e motivos de suspensão, como a API devolve ao facilitador (D59). */
+export const FAILURE_CLASSES = ['DATABASE_UNAVAILABLE', 'CONTENTION', 'TIMEOUT', 'INCONSISTENT_STATE', 'CONSTRAINT_VIOLATION', 'UNKNOWN'] as const;
+export type FailureClass = (typeof FAILURE_CLASSES)[number];
+export const SUSPENSION_REASONS = ['EXHAUSTED', 'PERMANENT', 'WINDOW'] as const;
+export type SuspensionReason = (typeof SUSPENSION_REASONS)[number];
+
+/** Série de tentativas técnicas de uma ocorrência; só o facilitador vê. */
+export interface OccurrenceRecovery {
+  readonly series: number;
+  readonly attempts: number;
+  readonly lastFailureClass: FailureClass;
+  readonly lastFailureAt: string;
+  readonly nextAttemptAt: string | null;
+  readonly suspended: boolean;
+  readonly suspensionReason: SuspensionReason | null;
+}
+
+/** Ocorrência vista pelo facilitador: resultado, recuperação e as partes por e-mail (P3, P5). */
+export interface FacilitatorOccurrence extends PixAutomaticOccurrence {
+  readonly recovery: OccurrenceRecovery | null;
+  readonly description: string;
+  readonly payerEmail: string;
+  readonly receiverEmail: string;
+}
+
+/** Estado do processamento automático da turma. */
+export interface ProcessingState {
+  readonly paused: boolean;
+  readonly changedAt: string | null;
+  readonly lastCycleAt: string | null;
+  readonly activeClaims: number;
+}
+
+/** Resultado da varredura: competências geradas, vencidas e agendadas. */
+export interface RescanCounts {
+  readonly generated: number;
+  readonly due: number;
+  readonly scheduled: number;
+}
+
 export const NOTIFICATION_TYPES = [
   'AUTHORIZATION_REQUESTED',
   'AUTHORIZATION_APPROVED',
@@ -939,6 +979,58 @@ function pixAutomaticOccurrence(value: unknown): PixAutomaticOccurrence {
   };
 }
 
+function occurrenceRecovery(value: unknown): OccurrenceRecovery | null {
+  if (value === null) {
+    return null;
+  }
+  const body = record(value);
+  const suspended = flag(body['suspended']);
+  const suspensionReason = body['suspensionReason'] === null ? null : oneOf(body['suspensionReason'], SUSPENSION_REASONS);
+  if (suspended !== (suspensionReason !== null)) {
+    throw new TypeError('suspensão incoerente');
+  }
+  const series = integer(body['series']);
+  const attempts = integer(body['attempts']);
+  if (series < 1 || attempts < 0) {
+    throw new TypeError('série inválida');
+  }
+  return {
+    series,
+    attempts,
+    lastFailureClass: oneOf(body['lastFailureClass'], FAILURE_CLASSES),
+    lastFailureAt: instant(body['lastFailureAt']),
+    nextAttemptAt: nullableInstant(body['nextAttemptAt']),
+    suspended,
+    suspensionReason,
+  };
+}
+
+function facilitatorOccurrence(value: unknown): FacilitatorOccurrence {
+  const body = record(value);
+  const parties = record(body['authorization']);
+  return {
+    ...pixAutomaticOccurrence(value),
+    recovery: occurrenceRecovery(body['recovery']),
+    description: text(parties['description']),
+    payerEmail: text(parties['payerEmail']),
+    receiverEmail: text(parties['receiverEmail']),
+  };
+}
+
+function processingState(value: unknown): ProcessingState {
+  const body = record(value);
+  return {
+    paused: flag(body['paused']),
+    changedAt: nullableInstant(body['changedAt']),
+    lastCycleAt: nullableInstant(body['lastCycleAt']),
+    activeClaims: count(body, 'activeClaims'),
+  };
+}
+
+function rescanCounts(value: unknown): RescanCounts {
+  return { generated: count(value, 'generated'), due: count(value, 'due'), scheduled: count(value, 'scheduled') };
+}
+
 /** Tipo desconhecido não quebra a lista: vira `UNKNOWN`, só com as referências que sempre existem. */
 function appNotification(value: unknown): AppNotification {
   const body = record(value);
@@ -1367,6 +1459,35 @@ export class Api {
   /** Quantas foram marcadas agora; repetir devolve zero. */
   readAllNotifications(): Promise<number> {
     return this.http.post('/notifications/read-all', undefined, (value) => count(value, 'updated'));
+  }
+
+  /** Estado do processamento automático da turma (facilitador vinculado). */
+  processingState(workspaceId: string): Promise<ProcessingState> {
+    return this.http.get(`${workspacePath(workspaceId)}/scheduler`, processingState);
+  }
+
+  /** Pausa novas execuções; as já iniciadas terminam. Repetir não muda nada. */
+  pauseProcessing(workspaceId: string): Promise<ProcessingState> {
+    return this.http.post(`${workspacePath(workspaceId)}/scheduler/pause`, undefined, processingState);
+  }
+
+  resumeProcessing(workspaceId: string): Promise<ProcessingState> {
+    return this.http.post(`${workspacePath(workspaceId)}/scheduler/resume`, undefined, processingState);
+  }
+
+  /** Pede um ciclo que respeita todas as regras; devolve o que a sincronização gerou e promoveu. */
+  rescan(workspaceId: string): Promise<RescanCounts> {
+    return this.http.post(`${workspacePath(workspaceId)}/scheduler/rescan`, undefined, rescanCounts);
+  }
+
+  /** Ocorrências da turma, do vencimento mais recente para o mais antigo. */
+  workspaceOccurrences(workspaceId: string, status: OccurrenceStatus | '', cursor: string): Promise<Page<FacilitatorOccurrence, string>> {
+    return this.http.get(`${workspacePath(workspaceId)}/pix/automatic/occurrences${query({ status, cursor })}`, cursorPage(facilitatorOccurrence));
+  }
+
+  /** Nova série de tentativas para uma ocorrência suspensa; não força pagamento. */
+  retryOccurrence(workspaceId: string, occurrenceId: string): Promise<FacilitatorOccurrence> {
+    return this.http.post(`${workspacePath(workspaceId)}/pix/automatic/occurrences/${segment(occurrenceId)}/retry`, undefined, facilitatorOccurrence);
   }
 }
 

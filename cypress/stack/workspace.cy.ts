@@ -85,8 +85,19 @@ it('política manual, código, aprovação e rejeição, relógio e restauraçã
 
   cy.get($('menu-settings')).click();
   cy.get($('clock-date')).invoke('text').then((text) => {
-    const [day, month, year] = text.replace('Data atual: ', '').split('/');
-    changeDate('2031-01-01', '01/01/2031');
+    const [day = '', month = '', year = ''] = text.replace('Data atual: ', '').split('/');
+    const plus = (days: number): [string, string] => {
+      const iso = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + days)).toISOString().slice(0, 10);
+      return [iso, `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`];
+    };
+    // Avança no máximo 366 dias por mudança: além disso a API recusa e a tela mostra no campo, sem mudar a data.
+    cy.get($('field-new-date')).clear().type(plus(367)[0]);
+    cy.get($('change-clock')).click();
+    cy.get($('confirm')).click();
+    cy.get($('error-new-date')).should('have.text', 'A data avança no máximo 366 dias por vez. Para ir mais longe, mude em etapas.');
+    cy.focused().should('have.attr', 'data-testid', 'field-new-date');
+    cy.get($('clock-date')).should('have.text', `Data atual: ${day}/${month}/${year}`);
+    changeDate(...plus(366));
     changeDate(`${year}-${month}-${day}`, `${day}/${month}/${year}`);
   });
   cy.get($('revoke-code')).click();

@@ -28,6 +28,7 @@ import RecoveryView from './views/RecoveryView.vue';
 import WorkspaceLayout from './views/WorkspaceLayout.vue';
 import WorkspacePreparationView from './views/WorkspacePreparationView.vue';
 import WorkspaceEducationView from './views/WorkspaceEducationView.vue';
+import WorkspacePixAutomaticView from './views/WorkspacePixAutomaticView.vue';
 import WorkspaceIntegrityView from './views/WorkspaceIntegrityView.vue';
 import WorkspaceSettingsView from './views/WorkspaceSettingsView.vue';
 import WorkspacesView from './views/WorkspacesView.vue';
@@ -69,6 +70,7 @@ export const ROUTES: RouteRecordRaw[] = [
       { path: 'configuracoes', name: 'workspace-settings', component: WorkspaceSettingsView, props: true, meta: { title: 'Configurações da turma' } },
       { path: 'integridade', name: 'workspace-integrity', component: WorkspaceIntegrityView, props: true, meta: { title: 'Integridade da turma' } },
       { path: 'modo-educacional', name: 'workspace-education', component: WorkspaceEducationView, props: true, meta: { title: 'Modo educacional' } },
+      { path: 'pix-automatico', name: 'workspace-pix-automatic', component: WorkspacePixAutomaticView, props: true, meta: { title: 'PIX Automático da turma' } },
     ],
   },
   { path: '/senha', name: 'change-password', component: ChangePasswordView, meta: { title: 'Trocar senha', access: 'ANY' } },

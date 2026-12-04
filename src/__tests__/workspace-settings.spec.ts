@@ -208,6 +208,17 @@ describe('relógio', () => {
     expect(s.find('error-new-date')?.textContent).toBe('Informe uma data de 01/01/2000 a 31/12/2099.');
   });
 
+  it('passo acima de 366 dias recusado pela API aparece no campo, com foco (DEV-061)', async () => {
+    const s = await start(PATH, { ...SETTINGS, [SET_CLOCK]: problem(422, 'CLOCK_STEP_TOO_LARGE') });
+    await s.fill({ 'new-date': '2032-01-01' });
+    await s.click('change-clock');
+    await s.click('confirm');
+    expect(s.calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
+    expect(s.find('error-new-date')?.textContent).toBe('A data avança no máximo 366 dias por vez. Para ir mais longe, mude em etapas.');
+    expect(document.activeElement).toBe(s.find('field-new-date'));
+    expect(s.find('clock-date')?.textContent).toBe('Data atual: 15/06/2030');
+  });
+
   it('conflito recarrega a data atual sem reenviar', async () => {
     const s = await start(PATH, { ...SETTINGS, [CLOCK]: [clock('2030-06-15', 1), clock('2032-03-03', 4)], [SET_CLOCK]: problem(409, 'CLOCK_CONFLICT') });
     await s.fill({ 'new-date': '2031-01-01' });

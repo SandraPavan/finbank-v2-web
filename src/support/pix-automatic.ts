@@ -1,4 +1,14 @@
-import type { AppNotification, AuthorizationRole, AuthorizationStatus, ExecutionRejection, OccurrenceStatus, PixAutomaticAuthorization, PixAutomaticOccurrence } from '../api/api';
+import type {
+  AppNotification,
+  AuthorizationRole,
+  AuthorizationStatus,
+  ExecutionRejection,
+  FailureClass,
+  OccurrenceStatus,
+  PixAutomaticAuthorization,
+  PixAutomaticOccurrence,
+  SuspensionReason,
+} from '../api/api';
 import { formatBusinessDate } from './business-date';
 import { formatBRL } from './money';
 
@@ -29,6 +39,22 @@ export const EXECUTION_REJECTION_LABELS: Readonly<Record<ExecutionRejection, str
   RECEIVER_ACCOUNT_BLOCKED: 'conta do recebedor bloqueada',
   PAYER_UNAVAILABLE: 'pagador indisponível',
   RECEIVER_UNAVAILABLE: 'recebedor indisponível',
+};
+
+/** Classe neutra da última falha técnica, para o facilitador (D59): sem mensagem técnica. */
+export const FAILURE_CLASS_LABELS: Readonly<Record<FailureClass, string>> = {
+  DATABASE_UNAVAILABLE: 'banco de dados indisponível',
+  CONTENTION: 'disputa com outra operação',
+  TIMEOUT: 'tempo esgotado',
+  INCONSISTENT_STATE: 'estado inconsistente',
+  CONSTRAINT_VIOLATION: 'restrição do banco de dados',
+  UNKNOWN: 'falha não classificada',
+};
+
+export const SUSPENSION_REASON_LABELS: Readonly<Record<SuspensionReason, string>> = {
+  EXHAUSTED: 'tentativas esgotadas',
+  PERMANENT: 'falha permanente',
+  WINDOW: 'janela de recuperação vencida',
 };
 
 /** `2027-02` → `02/2027`. */

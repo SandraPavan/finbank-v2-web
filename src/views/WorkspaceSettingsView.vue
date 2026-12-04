@@ -173,8 +173,8 @@ async function confirm(): Promise<void> {
     const shown = await handle(error);
     if (request.kind !== 'clock') {
       enrollmentProblem.value = shown;
-    } else if (isConflict(error, 'CLOCK_DATE_INVALID')) {
-      dateError.value = TEXTS.dateRange;
+    } else if (isConflict(error, 'CLOCK_DATE_INVALID') || isConflict(error, 'CLOCK_STEP_TOO_LARGE')) {
+      dateError.value = isConflict(error, 'CLOCK_STEP_TOO_LARGE') ? TEXTS.clockStepTooLarge : TEXTS.dateRange;
       await nextTick();
       dateField.value?.focus();
     } else {

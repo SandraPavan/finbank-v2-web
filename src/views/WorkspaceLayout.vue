@@ -55,6 +55,7 @@ onUnmounted(() => {
         <li><RouterLink :to="{ name: 'workspace-settings', params: { workspaceId } }" data-testid="menu-settings">Configurações da turma</RouterLink></li>
         <li><RouterLink :to="{ name: 'workspace-integrity', params: { workspaceId } }" data-testid="menu-integrity">Integridade</RouterLink></li>
         <li><RouterLink :to="{ name: 'workspace-education', params: { workspaceId } }" data-testid="menu-education">Modo educacional</RouterLink></li>
+        <li><RouterLink :to="{ name: 'workspace-pix-automatic', params: { workspaceId } }" data-testid="menu-pix-automatic">PIX Automático</RouterLink></li>
       </ul>
     </nav>
     <p v-if="workspace?.status === 'ARCHIVED'" class="notice" role="status" data-testid="workspace-archived">Esta turma está arquivada: só consulta.</p>

@@ -318,6 +318,27 @@ const autoPath = (suffix = '') => fromProviderState(`${AUTO}/authorizations/\${a
 const requestCase = (name: string, body: Record<string, unknown>, idem: string, response: Case['response'], rest: Partial<Case>): Case =>
   write(name, AUTO_STATE_RECEIVER, `${AUTO}/authorizations`, response, (api) => api.requestPixAutomaticAuthorization({ ...autoForm, ...body } as never, idem), { body: { ...autoTerms, ...body }, headers: keyed(idem), ...rest });
 
+// PIX Automático da turma (DEV-061): cada escrita no processamento usa uma turma própria; a competência suspensa e a
+// agendada ficam na turma do contrato e vêm do estado do provedor.
+const WS_SCHED_READ = '9a000000-0000-4000-8000-00000000000e';
+const WS_SCHED_PAUSE = '9a000000-0000-4000-8000-00000000000f';
+const WS_SCHED_RESUME = '9a000000-0000-4000-8000-000000000010';
+const WS_SCHED_RESCAN = '9a000000-0000-4000-8000-000000000011';
+const FAC_STATE_SUSPENDED = 'sessão de facilitador com competência suspensa';
+const FAC_STATE_SCHEDULED = 'sessão de facilitador com competência agendada';
+const FAC_OCC = `${A}/facilitator/workspaces/${WORKSPACE}/pix/automatic/occurrences`;
+const schedulerBody = (paused: boolean, changed: boolean) => ({
+  paused, changedAt: changed ? regex(ISO, '2026-12-04T12:00:00.000Z') : null, lastCycleAt: null, activeClaims: integer(0),
+});
+const facilitatorOccurrenceBody = (recovery: Record<string, unknown>) => ({
+  occurrenceId: regex(`^${UUID}$`, OCC_EXAMPLE), authorizationId: regex(`^${UUID}$`, AUTH_EXAMPLE), competence: regex('^[0-9]{4}-(0[1-9]|1[0-2])$', '2090-02'),
+  dueDate: regex(DATE, '2090-02-05'), amount: money('10.00'), currency: 'BRL', status: 'DUE', operationId: null, rejectionReason: null,
+  recovery: { series: integer(1), attempts: integer(1), lastFailureClass: regex('^(DATABASE_UNAVAILABLE|CONTENTION|TIMEOUT|INCONSISTENT_STATE|CONSTRAINT_VIOLATION|UNKNOWN)$', 'CONSTRAINT_VIOLATION'), lastFailureAt: regex(ISO, '2026-12-04T12:00:00.000Z'), ...recovery },
+  authorization: { description: 'Assinatura de contrato', payerEmail: PAYER_EMAIL, receiverEmail: 'recebedor@contrato.test' },
+});
+const suspendedRecovery = { nextAttemptAt: null, suspended: true, suspensionReason: regex('^(EXHAUSTED|PERMANENT|WINDOW)$', 'PERMANENT') };
+const retryPath = fromProviderState(`${FAC_OCC}/\${occurrenceId}/retry`, `${FAC_OCC}/${OCC_EXAMPLE}/retry`);
+
 const CASES: Case[] = [
   login('customer', 'login de cliente', 'cliente com senha', customerLogin, ok(opened('CUSTOMER')), asCustomer, { expected: { profile: 'CUSTOMER', passwordChangeRequired: false } }),
   login('customer', 'login de cliente recusado', 'cliente com outra senha', customerLogin, problem(401, 'AUTH_INVALID_CREDENTIALS'), asCustomer, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
@@ -386,8 +407,10 @@ const CASES: Case[] = [
   write('gerar código de inscrição', 'sessão de facilitador', `${ws(WORKSPACE)}/enrollment-code`, ok({ ...enrollmentBody, code: regex('^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$', 'ABCD-EFGH-JKMN') }), (api) => api.issueEnrollmentCode(WORKSPACE), { expected: { code: 'ABCD-EFGH-JKMN', enrollment: { active: true, required: false } } }),
   { ...write('revogar código de inscrição', 'sessão de facilitador com código de inscrição', `${ws(WORKSPACE)}/enrollment-code`, ok({ ...enrollmentBody, active: boolean(false), revision: integer(2) }), (api) => api.revokeEnrollmentCode(WORKSPACE), { expected: { active: false, required: false } }), method: 'DELETE' },
   read('relógio', 'sessão de facilitador', `${ws(WORKSPACE)}/clock`, ok({ ...clockBody(WORKSPACE, '2026-11-29'), revision: integer(0) }), (api) => api.clock(WORKSPACE), { expected: { date: '2026-11-29', revision: 0 } }),
-  versioned('alterar relógio', 'sessão de facilitador com turma na revisão inicial', `${ws(WS_CLOCK)}/clock`, { baseRevision: 0, date: '2030-06-15' }, ok(clockBody(WS_CLOCK, '2030-06-15')), (api) => api.changeClock(WS_CLOCK, 0, '2030-06-15'), { expected: { date: '2030-06-15', revision: 1 } }),
+  // Dentro do passo máximo a partir da data real (voltar não tem limite).
+  versioned('alterar relógio', 'sessão de facilitador com turma na revisão inicial', `${ws(WS_CLOCK)}/clock`, { baseRevision: 0, date: '2027-06-15' }, ok(clockBody(WS_CLOCK, '2027-06-15')), (api) => api.changeClock(WS_CLOCK, 0, '2027-06-15'), { expected: { date: '2027-06-15', revision: 1 } }),
   versioned('alterar relógio fora da faixa', 'sessão de facilitador', `${ws(WORKSPACE)}/clock`, { baseRevision: 0, date: '1999-12-31' }, problem(422, 'CLOCK_DATE_INVALID'), (api) => api.changeClock(WORKSPACE, 0, '1999-12-31'), { error: { code: 'CLOCK_DATE_INVALID' } }),
+  versioned('alterar relógio além do passo máximo', 'sessão de facilitador', `${ws(WORKSPACE)}/clock`, { baseRevision: 0, date: '2099-12-31' }, problem(422, 'CLOCK_STEP_TOO_LARGE'), (api) => api.changeClock(WORKSPACE, 0, '2099-12-31'), { error: { code: 'CLOCK_STEP_TOO_LARGE' } }),
   versioned('alterar relógio com revisão antiga', 'sessão de facilitador com relógio já alterado', `${ws(WS_CLOCK_CONFLICT)}/clock`, { baseRevision: 0, date: '2030-06-15' }, problem(409, 'CLOCK_CONFLICT'), (api) => api.changeClock(WS_CLOCK_CONFLICT, 0, '2030-06-15'), { error: { code: 'CLOCK_CONFLICT' } }),
   read('configuração educacional inicial', EDU_STATE, `${ws(WS_EDU)}/flags`, ok(educationBody(WS_EDU, 0, 'STUDENT', { kind: 'NONE' })), (api) => api.educationalConfig(WS_EDU), {
     expected: { revision: 0, stale: false, mode: 'STUDENT', preset: 'NONE', enabledDefectIds: [], availableDefectIds: ['d-0123456789abcdef'] },
@@ -618,6 +641,33 @@ const CASES: Case[] = [
     error: { code: 'RESOURCE_NOT_FOUND' },
   }),
   write('marcar todas como lidas', AUTO_STATE_NOTIFIED, `${NOTIFICATIONS}/read-all`, ok({ updated: integer(1) }), (api) => api.readAllNotifications(), { expected: 1 }),
+  read('processamento da turma', 'sessão de facilitador com turmas de processamento', `${ws(WS_SCHED_READ)}/scheduler`, ok(schedulerBody(false, false)), (api) => api.processingState(WS_SCHED_READ), {
+    expected: { paused: false, changedAt: null, lastCycleAt: null, activeClaims: 0 },
+  }),
+  write('pausar processamento', 'sessão de facilitador com turmas de processamento', `${ws(WS_SCHED_PAUSE)}/scheduler/pause`, ok(schedulerBody(true, true)), (api) => api.pauseProcessing(WS_SCHED_PAUSE), {
+    expected: { paused: true, activeClaims: 0 },
+  }),
+  write('retomar processamento', 'sessão de facilitador com turmas de processamento', `${ws(WS_SCHED_RESUME)}/scheduler/resume`, ok(schedulerBody(false, true)), (api) => api.resumeProcessing(WS_SCHED_RESUME), {
+    expected: { paused: false, activeClaims: 0 },
+  }),
+  write('pedir varredura', 'sessão de facilitador com turmas de processamento', `${ws(WS_SCHED_RESCAN)}/scheduler/rescan`, ok({ generated: integer(0), due: integer(0), scheduled: integer(0) }), (api) => api.rescan(WS_SCHED_RESCAN), {
+    expected: { generated: 0, due: 0, scheduled: 0 },
+  }),
+  read('competências vencidas da turma', FAC_STATE_SUSPENDED, FAC_OCC, ok({ items: eachLike(facilitatorOccurrenceBody(suspendedRecovery)), nextCursor: null }), (api) => api.workspaceOccurrences(WORKSPACE, 'DUE', ''), {
+    query: { status: 'DUE' },
+    expected: { next: null, items: [{ status: 'DUE', description: 'Assinatura de contrato', payerEmail: PAYER_EMAIL, receiverEmail: 'recebedor@contrato.test', recovery: { suspended: true } }] },
+  }),
+  {
+    ...write('nova série para competência suspensa', FAC_STATE_SUSPENDED, `${FAC_OCC}/${OCC_EXAMPLE}/retry`,
+      ok(facilitatorOccurrenceBody({ series: integer(2), attempts: 0, nextAttemptAt: null, suspended: false, suspensionReason: null })),
+      (api) => api.retryOccurrence(WORKSPACE, OCC_EXAMPLE), { expected: { status: 'DUE', recovery: { series: 2, attempts: 0, suspended: false, suspensionReason: null } } }),
+    pathMatcher: retryPath,
+  },
+  {
+    ...write('nova série para competência não suspensa', FAC_STATE_SCHEDULED, `${FAC_OCC}/${OCC_EXAMPLE}/retry`, problem(409, 'INVALID_STATE_TRANSITION'),
+      (api) => api.retryOccurrence(WORKSPACE, OCC_EXAMPLE), { error: { code: 'INVALID_STATE_TRANSITION' } }),
+    pathMatcher: retryPath,
+  },
 ];
 
 /** Cliente da aplicação com o que o navegador faria: cookie anexado e token já obtido. */
