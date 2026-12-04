@@ -1,6 +1,8 @@
-// Jornada real contra o Compose: o facilitador lê e muda o modo educacional da turma pela tela. Com o catálogo sem defeitos,
-// cobre leitura, troca para todos os permitidos e volta ao padrão, código desconhecido recusado e conflito de revisão
-// (provocado por uma gravação direta na API com a mesma sessão). Termina no padrão, sem defeitos.
+// Jornada real contra o Compose: o facilitador lê e muda o modo educacional da turma pela tela. Cobre leitura, troca para
+// todos os permitidos (a contagem mostrada é conferida contra a configuração devolvida pela API, qualquer que seja o
+// catálogo vigente) e volta ao padrão, código desconhecido recusado e conflito de revisão (provocado por uma gravação
+// direta na API com a mesma sessão). Termina no padrão, sem nada ativo.
+import { TEXTS } from '../../src/texts';
 import { $, checkA11y, expectNoTraces, open } from '../support/helpers';
 
 const { alias, facilitatorEmail, password } = Cypress.expose() as Record<string, string>;
@@ -29,7 +31,13 @@ it('modo educacional pela tela: leitura, todos os permitidos, código recusado, 
     cy.get($('confirm')).click();
     cy.get($('education-saved')).should('have.text', `Revisão ${start + 1} gravada.`);
     cy.get($('education-preset')).should('have.text', 'Todos os permitidos neste ambiente');
-    cy.get($('education-active')).should('have.text', 'Nenhum defeito ativo');
+    // Todos os permitidos: a tela mostra a contagem que a API resolveu, igual à lista do que o ambiente permite.
+    cy.location('pathname').then((pathname) => {
+      cy.request(`${API}/facilitator/workspaces/${pathname.split('/')[3] ?? ''}/flags`).then(({ body }: { body: { enabledDefectIds: string[]; availableDefectIds: string[] } }) => {
+        expect([...body.enabledDefectIds].sort()).to.deep.equal([...body.availableDefectIds].sort());
+        cy.get($('education-active')).should('have.text', TEXTS.educationActive(body.enabledDefectIds.length));
+      });
+    });
 
     cy.get($('education-choice-lab')).check();
     cy.get($('field-lab-code')).type(`${UNKNOWN_CODE}{enter}`);
