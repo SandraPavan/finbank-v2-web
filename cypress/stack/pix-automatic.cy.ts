@@ -203,6 +203,8 @@ it('PIX Automático de ponta a ponta: pedido, decisões, cancelamento, pagamento
   // 3. O recebedor vê aprovações e rejeição e cancela a terceira; o pagador é avisado do cancelamento.
   asCustomer(receiverEmail);
   waitForText('/inicio/notificacoes', $('notification-text'), 'aprovada pelo pagador', 2);
+  // O worker entrega cada notificação num ciclo seguinte; a lista só muda ao reabrir a página.
+  waitForText('/inicio/notificacoes', $('notification-text'), 'Sua solicitação de PIX Automático foi rejeitada pelo pagador.');
   cy.get($('notification-text')).filter(':contains("rejeitada pelo pagador")').should('have.length', 1);
   cy.then(() => {
     open(paths[2] ?? '');
@@ -232,7 +234,8 @@ it('PIX Automático de ponta a ponta: pedido, decisões, cancelamento, pagamento
   asCustomer(receiverEmail);
   cy.then(() => waitForText(paths[0] ?? '', $('occurrence-status'), 'Paga'));
   cy.get($('occurrence-operation')).should('exist');
-  waitForText('/inicio/notificacoes', $('notification-text'), 'Pagamento de R$ 10,00');
+  // O worker entrega cada notificação num ciclo seguinte; o aviso de vencimento também cita o valor, então espera a conclusão.
+  waitForText('/inicio/notificacoes', $('notification-text'), 'concluído.');
   cy.get($('notification-text')).filter(':contains("concluído")').should('have.length', 1).first().should('contain.text', 'Pagamento de R$ 10,00 da competência');
   open('/inicio');
   cy.get($('balance')).should('have.text', 'R$ 10,00');
