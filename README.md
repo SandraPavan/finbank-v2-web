@@ -115,6 +115,10 @@ Compatibilidade verificada com as suítes, o E2E e a CLI do `js-beautify` com `.
 - **VS Code:** os scripts removem `ELECTRON_RUN_AS_NODE`, exportada pelos terminais da extensão do VS Code.
 - **Artefatos:** screenshots de falha ficam em `cypress/screenshots/`, ignorado pelo Git.
 
+## Integração contínua (DEV-074)
+
+`.github/workflows/verify.yml` roda a cada push para `main` e em pull request, em três jobs: `verify`; `test:contract`, que falha se o pacto gerado diferir de `pacts/` versionado; e `test:e2e`, com o binário do Cypress instalado por `npx cypress install` e guardado em cache. Sem segredos, só com permissão de leitura, com as actions fixadas por SHA de commit e sem depender de outros repositórios. As jornadas `test:e2e:stack` não rodam aqui. Não publica nem implanta nada.
+
 ## Contrato com a API (Pact)
 
 `contract/` descreve as requisições que a interface faz e o que ela lê das respostas; `npm run test:contract` regrava `pacts/finbank-v2-web-finbank-v2-api.json`, versionado. Depois de mudá-lo, copie-o para `test/contract/pacts/` do `finbank-v2-api`, que o verifica contra a API real; o `verify.sh` do `finbank-v2-infra` acusa cópias diferentes. Usa binário nativo de dependência opcional; sem suporte à plataforma, só este comando não roda. A telemetria do pacote fica desligada.
