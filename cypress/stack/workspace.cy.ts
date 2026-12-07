@@ -1,6 +1,6 @@
 // Jornada real contra o Compose, pela interface do facilitador: política, código de inscrição, decisões e relógio.
 // Cria solicitações e um cliente na turma informada; devolve política, código e data do ambiente ao fim.
-import { $, expectNoTraces, open } from '../support/helpers';
+import { $, expectNoTraces, findRow, open } from '../support/helpers';
 
 const { alias, facilitatorEmail, password } = Cypress.expose() as Record<string, string>;
 const APPLICANT_PASSWORD = 'senha da solicitação na jornada';
@@ -42,9 +42,9 @@ function apply(email: string, cpf: string, code: string): void {
 }
 
 function decide(email: string, action: 'approve' | 'reject', shown: string): void {
-  cy.contains($('request'), email).within(() => cy.get($(action)).click());
+  findRow('request', email).within(() => cy.get($(action)).click());
   cy.get($('confirm')).click();
-  cy.contains($('request'), email).find($('request-status')).should('have.text', shown);
+  findRow('request', email).find($('request-status')).should('have.text', shown);
 }
 
 function changeDate(date: string, shown: string): void {
@@ -81,7 +81,7 @@ it('política manual, código, aprovação e rejeição, relógio e restauraçã
   decide(approved, 'approve', 'Aprovada');
   decide(rejected, 'reject', 'Rejeitada');
   cy.get($('menu-customers')).click();
-  cy.contains($('customer'), approved).should('be.visible');
+  findRow('customer', approved).should('be.visible');
 
   cy.get($('menu-settings')).click();
   cy.get($('clock-date')).invoke('text').then((text) => {

@@ -1,6 +1,6 @@
 // Jornada real contra o Compose, pela interface do facilitador: conta do cliente, crédito e bloqueio.
 // Cria um cliente pela abertura de conta e concede um crédito definitivo na turma informada; o bloqueio é desfeito ao fim.
-import { $, expectNoTraces, open } from '../support/helpers';
+import { $, expectNoTraces, findRow, open } from '../support/helpers';
 
 const { alias, facilitatorEmail, password } = Cypress.expose() as Record<string, string>;
 const CUSTOMER_PASSWORD = 'senha do cliente na jornada';
@@ -41,19 +41,7 @@ it('crédito, bloqueio e desbloqueio pela conta do cliente; o cliente vê o mesm
   cy.get($('field-email')).type(facilitatorEmail ?? '');
   cy.get($('field-password')).type(`${password ?? ''}{enter}`, { log: false });
   cy.get($('workspace')).contains(alias ?? '').click();
-  cy.get($('customer')).should('exist');
-  const openAccount = (): void => {
-    cy.get('body').then((body) => {
-      const row = [...body.find('[data-testid="customer"]')].find((element) => element.textContent?.includes(email));
-      if (row === undefined) {
-        cy.get($('load-more')).click();
-        openAccount();
-        return;
-      }
-      cy.wrap(row).find($('customer-account-link')).click();
-    });
-  };
-  openAccount();
+  findRow('customer', email).find($('customer-account-link')).click();
   cy.get($('customer-label')).should('have.text', `Cliente: ${email}`);
   cy.get($('balance')).should('have.text', 'R$ 0,00');
 

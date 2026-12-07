@@ -57,3 +57,27 @@ export function open(path: string): void {
 export function press(key: 'Tab' | 'Enter'): void {
   cy.press(key === 'Tab' ? Cypress.Keyboard.Keys.TAB : Cypress.Keyboard.Keys.ENTER);
 }
+
+/**
+ * Percorre a lista com Carregar mais até achar a linha com o texto, sem depender da primeira página.
+ * Espera cada página nova chegar antes de procurar de novo; falha se as páginas acabarem sem a linha.
+ */
+export function findRow(row: string, text: string): Cypress.Chainable<JQuery<HTMLElement>> {
+  const loadUntilFound = (): void => {
+    cy.get('body').then((body) => {
+      const rows = body.find($(row));
+      if (rows.filter((_, element) => element.textContent?.includes(text) === true).length > 0) {
+        return;
+      }
+      if (body.find($('load-more')).length === 0) {
+        throw new Error(`Nenhuma linha "${row}" com "${text}" em todas as páginas`);
+      }
+      cy.get($('load-more')).click();
+      cy.get($(row)).should('have.length.greaterThan', rows.length);
+      loadUntilFound();
+    });
+  };
+  cy.get($(row)).should('exist');
+  loadUntilFound();
+  return cy.contains($(row), text);
+}
