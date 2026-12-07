@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import type { EducationalChoice, EducationalConfig } from '../api/api';
 import { ApiError } from '../api/http';
 import ModalDialog from '../components/ModalDialog.vue';
@@ -8,11 +8,16 @@ import TextField from '../components/TextField.vue';
 import { useSession } from '../session/session';
 import { ENVIRONMENT_LABELS, type EducationOption, MODE_LABELS, normalizeLabCode, optionOf, PRESET_LABELS } from '../support/education';
 import { type Problem, useProblemHandler } from '../support/problems';
+import { useWorkspace } from '../support/workspace';
 import { TEXTS } from '../texts';
 
 const props = defineProps<{ workspaceId: string }>();
 const session = useSession();
-const handle = useProblemHandler();
+const problemHandler = useProblemHandler();
+/** Na área do facilitador, turma arquivada é só consulta. */
+const handle = (error: unknown) => problemHandler(error, { WORKSPACE_ARCHIVED: TEXTS.workspaceArchived });
+const { workspace } = useWorkspace();
+const writable = computed(() => workspace.value?.status === 'ACTIVE');
 let alive = true;
 
 const config = shallowRef<EducationalConfig | null>(null);
@@ -165,7 +170,7 @@ async function send(choice: EducationalChoice): Promise<void> {
       <p v-if="config.stale" class="notice" role="status" data-testid="education-stale">{{ TEXTS.educationStale }}</p>
     </section>
 
-    <section aria-labelledby="education-change-heading" data-testid="education-change">
+    <section v-if="writable" aria-labelledby="education-change-heading" data-testid="education-change">
       <h2 id="education-change-heading">Mudar</h2>
       <div ref="savedBox" tabindex="-1">
         <p v-if="savedRevision !== null" class="notice" role="status" data-testid="education-saved">{{ TEXTS.educationSaved(savedRevision) }}</p>

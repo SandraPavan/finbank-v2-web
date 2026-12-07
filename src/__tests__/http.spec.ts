@@ -222,7 +222,7 @@ const WS = workspaceBody();
 describe('turma e solicitações', () => {
   it('turma traz modalidade, estado e situação da inscrição', async () => {
     const s = setup({ 'GET /facilitator/workspaces/w1': { body: workspaceBody({ modality: 'SHARED', status: 'ARCHIVED', enrollment: { active: true, revision: 3, required: true } }) } });
-    expect(await s.api.workspace('w1')).toEqual({ workspaceId: 'w1', alias: 'turma-a', modality: 'SHARED', status: 'ARCHIVED', enrollment: { active: true, required: true } });
+    expect(await s.api.workspace('w1')).toEqual({ workspaceId: 'w1', alias: 'turma-a', archivedAlias: null, previousWorkspaceId: null, modality: 'SHARED', status: 'ARCHIVED', enrollment: { active: true, required: true } });
   });
 
   it.each([

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue';
 import type { HoldStatusFilter, ReconciliationOutcome } from '../api/api';
 import { ApiError, UNAVAILABLE } from '../api/http';
 import DivergenceList from '../components/DivergenceList.vue';
@@ -10,6 +10,7 @@ import ReconciliationRunList from '../components/ReconciliationRunList.vue';
 import { useSession } from '../session/session';
 import { HOLD_FILTERS } from '../support/integrity';
 import { type Problem, useProblemHandler } from '../support/problems';
+import { useWorkspace } from '../support/workspace';
 import { TEXTS } from '../texts';
 
 /**
@@ -19,6 +20,9 @@ import { TEXTS } from '../texts';
 const props = defineProps<{ workspaceId: string }>();
 const session = useSession();
 const problemHandler = useProblemHandler();
+/** Turma arquivada: só investigação, sem reconciliar. */
+const { workspace } = useWorkspace();
+const writable = computed(() => workspace.value?.status === 'ACTIVE');
 let alive = true;
 
 const asking = ref(false);
@@ -66,7 +70,7 @@ async function reconcile(): Promise<void> {
     outcome.value = null;
     // Sem resposta: a reconciliação pode ter rodado; repetir é seguro.
     unknown.value = error instanceof ApiError && error.code === UNAVAILABLE;
-    problem.value = unknown.value ? null : await problemHandler(error);
+    problem.value = unknown.value ? null : await problemHandler(error, { WORKSPACE_ARCHIVED: TEXTS.workspaceArchived });
   } finally {
     working.value = false;
     asking.value = false;
@@ -88,7 +92,7 @@ onUnmounted(() => {
 
   <section aria-labelledby="reconcile-heading">
     <h2 id="reconcile-heading">Reconciliar</h2>
-    <button type="button" data-testid="reconcile" :aria-disabled="working" @click="asking = true">Reconciliar a turma</button>
+    <button v-if="writable" type="button" data-testid="reconcile" :aria-disabled="working" @click="asking = true">Reconciliar a turma</button>
     <div ref="resultBox" tabindex="-1" role="status" data-testid="reconcile-result">
       <ProblemMessage :problem="problem" />
       <p v-if="unknown" class="problem" data-testid="reconcile-unknown">{{ TEXTS.integrityUnknown }}</p>

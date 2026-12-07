@@ -192,6 +192,23 @@ const preparationBody = (alias: string, withCredential: boolean) => ({
   customers: eachLike(preparedCustomer(withCredential)),
 });
 
+// Reiniciar turma: a turma reiniciável é preparada pelo estado do provedor, que devolve o identificador.
+const RESET_ALIAS = 'turma-reinicio-contrato';
+const WS_RESET_EXAMPLE = '9e000000-0000-4000-8000-000000000002';
+const RESET_KEY = 'chave-contrato-reinicio-1';
+const RESET_REQUEST = { confirmAlias: RESET_ALIAS, customers: 2, initialCredit: '100.00' };
+const resetPath = fromProviderState(`${A}/facilitator/workspaces/\${workspaceId}/reset`, `${LIST}/${WS_RESET_EXAMPLE}/reset`);
+const resetCase = (name: string, state: string, body: typeof RESET_REQUEST, response: Case['response'], rest: Partial<Case>, workspaceId = WS_RESET_EXAMPLE): Case =>
+  write(name, state, `${LIST}/${workspaceId}/reset`, response, (api) => api.resetWorkspace(workspaceId, body, RESET_KEY), { body, headers: keyed(RESET_KEY), ...rest });
+const resetBody = (withCredential: boolean) => ({
+  resetId: regex(`^${UUID}$`, '9f000000-0000-4000-8000-000000000001'),
+  previousWorkspace: { workspaceId: regex(`^${UUID}$`, WS_RESET_EXAMPLE), archivedAlias: RESET_ALIAS },
+  workspace: { ...preparationBody(RESET_ALIAS, withCredential), workspaceId: regex(`^${UUID}$`, '9e000000-0000-4000-8000-000000000003') },
+  createdAt: regex(ISO, '2026-12-07T12:00:00.000Z'),
+});
+const RESET_STATE = 'sessão de facilitador com turma reiniciável';
+const RESET_DONE_STATE = 'sessão de facilitador com turma já reiniciada';
+
 // Conta e extrato do cliente.
 const ACCOUNT = `${A}/accounts/me`;
 const STATEMENT = `${A}/accounts/me/statement`;
@@ -370,8 +387,10 @@ const CASES: Case[] = [
   read('workspaces em sessão restrita', 'sessão restrita de facilitador', LIST, problem(403, 'PASSWORD_CHANGE_REQUIRED'), (api) => api.workspaces(0), { query: { offset: '0' }, error: { code: 'PASSWORD_CHANGE_REQUIRED' } }),
   read('workspace', 'sessão de facilitador', `${LIST}/${WORKSPACE}`, ok({
     workspaceId: WORKSPACE, alias: string('turma-contrato'), modality: regex('^(SHARED|ISOLATED)$', 'ISOLATED'), status: regex('^(ACTIVE|ARCHIVED)$', 'ACTIVE'),
-    enrollment: { active: boolean(false), revision: integer(0), required: boolean(false) },
-  }), (api) => api.workspace(WORKSPACE), { expected: { workspaceId: WORKSPACE, alias: 'turma-contrato', modality: 'ISOLATED', status: 'ACTIVE', enrollment: { active: false, required: false } } }),
+    enrollment: { active: boolean(false), revision: integer(0), required: boolean(false) }, archivedAlias: null, previousWorkspaceId: null,
+  }), (api) => api.workspace(WORKSPACE), {
+    expected: { workspaceId: WORKSPACE, alias: 'turma-contrato', modality: 'ISOLATED', status: 'ACTIVE', enrollment: { active: false, required: false }, archivedAlias: null, previousWorkspaceId: null },
+  }),
   read('workspace sem vínculo', 'sessão de facilitador sem vínculo', `${LIST}/${WORKSPACE}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.workspace(WORKSPACE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
 
   read('clientes', 'sessão de facilitador', customerPath, ok({ items: eachLike({ customerId: regex(`^${UUID}$`, CUSTOMER), email: string('cliente@contrato.test'), status: regex('^(ACTIVE|DISABLED)$', 'ACTIVE') }), nextOffset: null }), (api) => api.customers(WORKSPACE, 0), { query: { offset: '0' }, expected: { items: [{ customerId: CUSTOMER, email: 'cliente@contrato.test', status: 'ACTIVE' }] } }),
@@ -475,6 +494,30 @@ const CASES: Case[] = [
       expected: { alias: 'turma-relatorio-contrato', customers: [{ reference: 'customer:ana', temporaryCredential: null }] },
     }),
     pathMatcher: fromProviderState(`${PREPARATIONS}/\${preparationId}`, `${PREPARATIONS}/${PREPARATION_EXAMPLE}`),
+  },
+  { ...resetCase('reiniciar turma', RESET_STATE, RESET_REQUEST, { status: 201, headers: json, body: resetBody(true) }, {
+    expected: { previousWorkspace: { archivedAlias: RESET_ALIAS }, workspace: { alias: RESET_ALIAS, customers: [{ reference: 'customer:ana', temporaryCredential: 'AAAA-BBBB-CCCC-DDDD-EEEE' }] }, replayed: false },
+  }), pathMatcher: resetPath },
+  { ...resetCase('reiniciar turma de novo com a mesma chave', RESET_DONE_STATE, RESET_REQUEST, ok(resetBody(false)), {
+    expected: { previousWorkspace: { archivedAlias: RESET_ALIAS }, workspace: { alias: RESET_ALIAS, customers: [{ reference: 'customer:ana', temporaryCredential: null }] }, replayed: true },
+  }), pathMatcher: resetPath },
+  { ...resetCase('reiniciar com código de confirmação diferente', RESET_STATE, { ...RESET_REQUEST, confirmAlias: 'outro-codigo' }, problem(422, 'CONFIRMATION_MISMATCH'), {
+    error: { code: 'CONFIRMATION_MISMATCH' },
+  }), pathMatcher: resetPath },
+  resetCase('reiniciar turma arquivada', 'sessão de facilitador com turma arquivada', RESET_REQUEST, problem(409, 'WORKSPACE_ARCHIVED'), { error: { code: 'WORKSPACE_ARCHIVED' } }, WS_ARCHIVED),
+  {
+    ...read('turma arquivada por reinício', RESET_DONE_STATE, `${LIST}/${WS_RESET_EXAMPLE}`, ok({
+      workspaceId: regex(`^${UUID}$`, WS_RESET_EXAMPLE), alias: null, modality: 'ISOLATED', status: 'ARCHIVED',
+      enrollment: { active: false, revision: integer(0), required: boolean(false) }, archivedAlias: RESET_ALIAS, previousWorkspaceId: null,
+    }), (api) => api.workspace(WS_RESET_EXAMPLE), { expected: { alias: null, status: 'ARCHIVED', archivedAlias: RESET_ALIAS, previousWorkspaceId: null } }),
+    pathMatcher: fromProviderState(`${A}/facilitator/workspaces/\${workspaceId}`, `${LIST}/${WS_RESET_EXAMPLE}`),
+  },
+  {
+    ...read('turma nova de um reinício', RESET_DONE_STATE, `${LIST}/${WS_RESET_EXAMPLE}`, ok({
+      workspaceId: regex(`^${UUID}$`, WS_RESET_EXAMPLE), alias: RESET_ALIAS, modality: 'ISOLATED', status: 'ACTIVE',
+      enrollment: { active: false, revision: integer(0), required: boolean(false) }, archivedAlias: null, previousWorkspaceId: regex(`^${UUID}$`, '9e000000-0000-4000-8000-000000000004'),
+    }), (api) => api.workspace(WS_RESET_EXAMPLE), { expected: { alias: RESET_ALIAS, status: 'ACTIVE', archivedAlias: null, previousWorkspaceId: '9e000000-0000-4000-8000-000000000004' } }),
+    pathMatcher: fromProviderState(`${A}/facilitator/workspaces/\${newWorkspaceId}`, `${LIST}/${WS_RESET_EXAMPLE}`),
   },
   read('relatório de preparação alheia', 'sessão de facilitador', `${PREPARATIONS}/${PREPARATION_EXAMPLE}`, problem(404, 'RESOURCE_NOT_FOUND'), (api) => api.workspacePreparation(PREPARATION_EXAMPLE), { error: { code: 'RESOURCE_NOT_FOUND' } }),
   read('chaves do cliente', 'sessão de cliente com cadastro aprovado e chaves', PIX_KEYS, ok({ items: eachLike(pixKeyBody('CPF', CONTRACT_CPF)) }), (api) => api.pixKeys(), {

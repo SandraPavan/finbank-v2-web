@@ -23,6 +23,8 @@ textarea { width: 100%; max-width: 40rem; box-sizing: border-box; font-family: m
 .qr { display: block; width: 16rem; height: 16rem; margin-top: 1rem; }
 button { background: #1a4fd6; color: #fff; border-color: #1a4fd6; cursor: pointer; }
 button.secondary { background: #fff; color: #1a1a1a; border-color: #595959; }
+/* Ação que não se desfaz (reiniciar turma): mesma cor dos erros, contraste acima de 4,5:1 com o branco. */
+button.danger { background: #a40e26; border-color: #a40e26; }
 button[aria-disabled='true'] { background: #595959; border-color: #595959; color: #fff; cursor: default; }
 a { color: #1a4fd6; }
 table { border-collapse: collapse; width: 100%; }

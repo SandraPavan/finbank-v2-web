@@ -3,13 +3,14 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue
 import type { PreparationReport, SeedSummary } from '../api/api';
 import { ApiError } from '../api/http';
 import ModalDialog from '../components/ModalDialog.vue';
+import PreparedCustomers from '../components/PreparedCustomers.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import TextField from '../components/TextField.vue';
 import { useSession } from '../session/session';
 import { ALIAS } from '../support/alias';
-import { when } from '../support/dates';
-import { compareMoney, formatBRL, parseAmount } from '../support/money';
+import { formatBRL } from '../support/money';
 import { type Problem, useProblemHandler } from '../support/problems';
+import { checkSeedParameters, refusedSeedParameters, seedDefaults } from '../support/seed-parameters';
 import { TEXTS } from '../texts';
 
 const session = useSession();
@@ -27,7 +28,6 @@ const pending = shallowRef<{ alias: string; customers: number; initialCredit: st
 const working = ref(false);
 /** Única cópia das credenciais na tela: some ao sair. */
 const result = shallowRef<PreparationReport | null>(null);
-const copied = ref(false);
 const heading = ref<HTMLElement | null>(null);
 const aliasField = ref<InstanceType<typeof TextField> | null>(null);
 const customersField = ref<InstanceType<typeof TextField> | null>(null);
@@ -40,8 +40,7 @@ onMounted(async () => {
     const [first] = await session.api.seedCatalog();
     if (alive && first !== undefined) {
       seed.value = first;
-      customers.value = String(first.customers.default);
-      initialCredit.value = first.initialCredit.default.replace('.', ',');
+      ({ customers: customers.value, initialCredit: initialCredit.value } = seedDefaults(first));
     }
   } catch (error) {
     if (alive) {
@@ -72,22 +71,13 @@ async function ask(): Promise<void> {
   if (!ALIAS.test(alias.value.trim())) {
     found.alias = TEXTS.aliasInvalid;
   }
-  const count = /^[0-9]{1,2}$/.test(customers.value.trim()) ? Number.parseInt(customers.value.trim(), 10) : Number.NaN;
-  if (!(count >= current.customers.min && count <= current.customers.max)) {
-    found.customers = TEXTS.customersRange(current.customers.min, current.customers.max);
-  }
-  const credit = parseAmount(initialCredit.value, { allowZero: true });
-  if (credit === null) {
-    found.initialCredit = TEXTS.initialCreditInvalid;
-  } else if (compareMoney(credit, current.initialCredit.max) > 0) {
-    found.initialCredit = TEXTS.initialCreditLimit;
-  }
-  errors.value = found;
-  if (Object.keys(found).length > 0 || credit === null) {
+  const parameters = checkSeedParameters(current, customers.value, initialCredit.value);
+  errors.value = parameters.ok ? found : { ...found, ...parameters.errors };
+  if (!parameters.ok || Object.keys(found).length > 0) {
     await focusFirst();
     return;
   }
-  pending.value = { alias: alias.value.trim(), customers: count, initialCredit: credit };
+  pending.value = { alias: alias.value.trim(), customers: parameters.customers, initialCredit: parameters.initialCredit };
 }
 
 async function confirm(): Promise<void> {
@@ -105,7 +95,6 @@ async function confirm(): Promise<void> {
     if (alive) {
       pending.value = null;
       result.value = prepared;
-      copied.value = false;
       await nextTick();
       heading.value?.focus();
     }
@@ -121,11 +110,7 @@ async function confirm(): Promise<void> {
     } else if (code === 'CREDIT_LIMIT_EXCEEDED') {
       errors.value = { initialCredit: TEXTS.initialCreditLimit };
     } else if (code === 'VALIDATION_ERROR' && refused.some((f) => ['alias', 'customers', 'initialCredit'].includes(f))) {
-      errors.value = {
-        ...(refused.includes('alias') ? { alias: TEXTS.aliasInvalid } : {}),
-        ...(refused.includes('customers') ? { customers: TEXTS.customersRange(current.customers.min, current.customers.max) } : {}),
-        ...(refused.includes('initialCredit') ? { initialCredit: TEXTS.initialCreditInvalid } : {}),
-      };
+      errors.value = { ...(refused.includes('alias') ? { alias: TEXTS.aliasInvalid } : {}), ...refusedSeedParameters(current, refused) };
     } else {
       problem.value = await handle(error);
       return;
@@ -142,25 +127,6 @@ function close(): void {
   }
 }
 
-async function copyAll(): Promise<void> {
-  const prepared = result.value;
-  if (prepared === null) {
-    return;
-  }
-  const lines = prepared.customers.map((c) => `${c.email}\t${c.temporaryCredential ?? ''}`);
-  try {
-    await navigator.clipboard.writeText([`Turma: ${prepared.alias}`, ...lines].join('\n'));
-    copied.value = true;
-  } catch {
-    copied.value = false;
-  }
-}
-
-const expiry = computed(() => {
-  const dates = (result.value?.customers ?? []).map((c) => c.credentialExpiresAt ?? '').filter((d) => d !== '').sort();
-  return dates[0] === undefined ? '' : when(dates[0]);
-});
-const name = (reference: string): string => reference.replace(/^customer:/, '');
 const question = computed(() => {
   const request = pending.value;
   return request === null
@@ -213,27 +179,9 @@ const question = computed(() => {
   <template v-else>
     <h1 ref="heading" tabindex="-1">Turma preparada</h1>
     <p data-testid="prepared-alias">Turma: {{ result.alias }}</p>
-    <p role="status" data-testid="credentials-notice">
-      Copie agora as credenciais temporárias: elas não serão mostradas de novo. Cada uma vale até {{ expiry }}, serve uma vez e obriga a trocar a senha.
-    </p>
-    <table data-testid="prepared-customers">
-      <caption class="sr-only">Clientes criados e credenciais temporárias</caption>
-      <thead>
-        <tr><th scope="col">Cliente</th><th scope="col">E-mail</th><th scope="col">Credencial temporária</th><th scope="col" class="amount">Saldo inicial</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="customer in result.customers" :key="customer.customerId" data-testid="prepared-customer">
-          <th scope="row">{{ name(customer.reference) }}</th>
-          <td data-testid="prepared-email">{{ customer.email }}</td>
-          <td class="credential" data-testid="prepared-credential">{{ customer.temporaryCredential }}</td>
-          <td class="amount">{{ formatBRL(customer.initialBalance) }}</td>
-        </tr>
-      </tbody>
-    </table>
-    <div class="actions">
-      <button type="button" data-testid="copy-all" @click="copyAll">{{ copied ? 'Copiado' : 'Copiar tudo' }}</button>
+    <PreparedCustomers :report="result">
       <RouterLink :to="{ name: 'customers', params: { workspaceId: result.workspaceId } }" data-testid="prepared-workspace-link">Ir para a turma</RouterLink>
-    </div>
+    </PreparedCustomers>
   </template>
 
   <ModalDialog v-if="pending !== null" title="Confirmar" :busy="working" @close="close">

@@ -5,6 +5,7 @@ import { ApiError } from '../api/http';
 import ModalDialog from '../components/ModalDialog.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
 import TextField from '../components/TextField.vue';
+import WorkspaceResetSection from '../components/WorkspaceResetSection.vue';
 import { useSession } from '../session/session';
 import { formatBusinessDate, inBusinessRange } from '../support/business-date';
 import { type Problem, useProblemHandler } from '../support/problems';
@@ -271,6 +272,16 @@ const question = computed(() => {
       <button type="submit" data-testid="change-clock">Alterar data</button>
     </form>
   </section>
+
+  <section v-if="workspace?.previousWorkspaceId" aria-labelledby="origin-heading" data-testid="origin-section">
+    <h2 id="origin-heading">Origem da turma</h2>
+    <p>
+      Reiniciada a partir de uma turma anterior.
+      <RouterLink :to="{ name: 'customers', params: { workspaceId: workspace.previousWorkspaceId } }" data-testid="previous-workspace-link">Ver a turma anterior (arquivada)</RouterLink>
+    </p>
+  </section>
+
+  <WorkspaceResetSection v-if="workspace !== null" :workspace-id="workspaceId" />
 
   <ModalDialog v-if="pending !== null" :title="dialogTitle" :busy="working" @close="close">
     <template v-if="issuedCode === null">

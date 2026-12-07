@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue';
 import type { Customer, IssuedCredential } from '../api/api';
 import ModalDialog from '../components/ModalDialog.vue';
 import ProblemMessage from '../components/ProblemMessage.vue';
@@ -8,10 +8,16 @@ import { rememberCustomer } from '../support/customer-labels';
 import { when } from '../support/dates';
 import { usePages } from '../support/pages';
 import { type Problem, useProblemHandler } from '../support/problems';
+import { useWorkspace } from '../support/workspace';
+import { TEXTS } from '../texts';
 
 const props = defineProps<{ workspaceId: string }>();
 const session = useSession();
-const handle = useProblemHandler();
+const problemHandler = useProblemHandler();
+/** Na área do facilitador, turma arquivada é só consulta. */
+const handle = (error: unknown) => problemHandler(error, { WORKSPACE_ARCHIVED: TEXTS.workspaceArchived });
+const { workspace } = useWorkspace();
+const writable = computed(() => workspace.value?.status === 'ACTIVE');
 const { items, more, loaded, problem, busy, loadMore } = usePages(async (offset) => {
   const page = await session.api.customers(props.workspaceId, offset);
   // A página da conta não recebe o e-mail da API: guardado só em memória.
@@ -130,13 +136,13 @@ async function copy(): Promise<void> {
         <td data-testid="customer-status">{{ statusOf(customer) === 'ACTIVE' ? 'Ativo' : 'Desativado' }}</td>
         <td>
           <div class="actions">
-            <button type="button" class="secondary" data-testid="toggle-status" @click="toggle(customer)">
+            <button v-if="writable" type="button" class="secondary" data-testid="toggle-status" @click="toggle(customer)">
               {{ statusOf(customer) === 'ACTIVE' ? 'Desativar' : 'Reativar' }}<span class="sr-only"> {{ customer.email }}</span>
             </button>
             <RouterLink :to="{ name: 'customer-account', params: { workspaceId, customerId: customer.customerId } }" data-testid="customer-account-link">
               Ver conta<span class="sr-only"> de {{ customer.email }}</span>
             </RouterLink>
-            <button type="button" class="secondary" data-testid="issue-credential" @click="ask('reset', customer)">
+            <button v-if="writable" type="button" class="secondary" data-testid="issue-credential" @click="ask('reset', customer)">
               Emitir credencial temporária<span class="sr-only"> para {{ customer.email }}</span>
             </button>
           </div>

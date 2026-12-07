@@ -6,6 +6,8 @@ export interface WorkspaceContext {
   readonly workspace: Readonly<Ref<WorkspaceDetail | null>>;
   /** Atualiza a situação da inscrição com a resposta de uma escrita. */
   setEnrollment(enrollment: EnrollmentState): void;
+  /** A turma acabou de ser reiniciada: fica arquivada, com o código guardado, e só para consulta. */
+  archive(archivedAlias: string | null): void;
 }
 
 export const WORKSPACE: InjectionKey<WorkspaceContext> = Symbol('workspace');

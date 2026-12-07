@@ -21,12 +21,23 @@ provide(WORKSPACE, {
       workspace.value = { ...workspace.value, enrollment };
     }
   },
+  archive(archivedAlias) {
+    if (workspace.value !== null) {
+      workspace.value = { ...workspace.value, status: 'ARCHIVED', alias: null, archivedAlias, enrollment: { ...workspace.value.enrollment, active: false } };
+    }
+  },
 });
 
 const route = useRoute();
 /** A conta de um cliente pertence à página de clientes no menu. */
 const customersCurrent = computed(() => route.name === 'customers' || route.name === 'customer-account');
-const label = computed(() => (workspace.value?.alias ? `Turma ${workspace.value.alias}` : 'Turma sem código'));
+const label = computed(() => {
+  const current = workspace.value;
+  if (current?.alias) {
+    return `Turma ${current.alias}`;
+  }
+  return current?.archivedAlias ? `Turma ${current.archivedAlias} (arquivada)` : 'Turma sem código';
+});
 
 onMounted(async () => {
   try {

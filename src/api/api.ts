@@ -15,6 +15,10 @@ export interface SessionInfo {
 export interface Workspace {
   readonly workspaceId: string;
   readonly alias: string | null;
+  /** Código que a turma tinha ao ser arquivada pelo reinício; nulo nas ativas. */
+  readonly archivedAlias: string | null;
+  /** Turma anterior, quando esta nasceu de um reinício. */
+  readonly previousWorkspaceId: string | null;
 }
 
 export interface EnrollmentState {
@@ -136,6 +140,23 @@ export interface PreparationReport {
   readonly workspaceId: string;
   readonly alias: string;
   readonly customers: readonly PreparedCustomer[];
+}
+
+export interface ResetForm {
+  /** Código atual da turma, digitado como confirmação. */
+  readonly confirmAlias: string;
+  readonly customers: number;
+  /** Já normalizado (`100.00`). */
+  readonly initialCredit: string;
+}
+
+/** Reinício da turma: a nova (com credenciais só na primeira resposta) e a anterior, arquivada. */
+export interface WorkspaceReset {
+  readonly resetId: string;
+  readonly previousWorkspace: { readonly workspaceId: string; readonly archivedAlias: string | null };
+  readonly workspace: PreparationReport;
+  /** Repetição com a mesma chave: o resultado gravado, sem credenciais. */
+  readonly replayed: boolean;
 }
 
 export interface Customer {
@@ -501,7 +522,13 @@ function openedSession(value: unknown): SessionInfo {
 
 function workspace(value: unknown): Workspace {
   const body = record(value);
-  return { workspaceId: text(body['workspaceId']), alias: nullableText(body['alias']) };
+  return {
+    workspaceId: text(body['workspaceId']),
+    alias: nullableText(body['alias']),
+    // Ausentes valem nulo: campos acrescentados pelo reinício de turma.
+    archivedAlias: body['archivedAlias'] === undefined ? null : nullableText(body['archivedAlias']),
+    previousWorkspaceId: body['previousWorkspaceId'] === undefined ? null : nullableText(body['previousWorkspaceId']),
+  };
 }
 
 function revision(value: unknown): number {
@@ -787,6 +814,21 @@ function preparation(withCredentials: boolean) {
         };
       }),
     };
+  };
+}
+
+/** A primeira resposta traz as credenciais; a repetição, nenhuma. */
+function workspaceReset(value: unknown): WorkspaceReset {
+  const body = record(value);
+  const previous = record(body['previousWorkspace']);
+  const nested = record(body['workspace']);
+  const customers = Array.isArray(nested['customers']) ? (nested['customers'] as unknown[]) : [];
+  const replayed = !customers.some((item) => typeof item === 'object' && item !== null && 'temporaryCredential' in item);
+  return {
+    resetId: text(body['resetId']),
+    previousWorkspace: { workspaceId: text(previous['workspaceId']), archivedAlias: nullableText(previous['archivedAlias']) },
+    workspace: preparation(!replayed)(nested),
+    replayed,
   };
 }
 
@@ -1228,6 +1270,11 @@ export class Api {
 
   prepareWorkspace(form: PreparationForm): Promise<PreparationReport> {
     return this.http.post('/facilitator/workspace-preparations', { ...form }, preparation(true));
+  }
+
+  /** Reinicia a turma; a chave identifica a intenção e vale para a repetição depois de uma resposta perdida. */
+  resetWorkspace(workspaceId: string, form: ResetForm, idempotencyKey: string): Promise<WorkspaceReset> {
+    return this.http.post(`${workspacePath(workspaceId)}/reset`, { ...form }, workspaceReset, idempotencyKey);
   }
 
   /** Relatório consultado depois: sem credenciais. */

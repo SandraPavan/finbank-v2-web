@@ -15,7 +15,7 @@ const { items, more, loaded, problem, busy, loadMore } = usePages((offset) => se
   <ul v-if="items.length > 0" data-testid="workspaces">
     <li v-for="workspace in items" :key="workspace.workspaceId">
       <RouterLink :to="{ name: 'customers', params: { workspaceId: workspace.workspaceId } }" data-testid="workspace">
-        {{ workspace.alias ?? 'Sem código' }}<span class="sr-only"> ({{ workspace.workspaceId }})</span>
+        {{ workspace.alias ?? (workspace.archivedAlias === null ? 'Sem código' : `${workspace.archivedAlias} (arquivada)`) }}<span class="sr-only"> ({{ workspace.workspaceId }})</span>
       </RouterLink>
     </li>
   </ul>
