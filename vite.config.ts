@@ -14,5 +14,7 @@ export default defineConfig({
     include: ['src/**/__tests__/*.spec.ts'],
     globals: false,
     teardownTimeout: 5_000,
+    // Instantes são exibidos no fuso do navegador; fixar o fuso deixa os testes iguais em qualquer máquina.
+    env: { TZ: 'America/Sao_Paulo' },
   },
 });
