@@ -213,9 +213,13 @@ function again(): void {
   }
 }
 
-function change(): void {
+async function change(): Promise<void> {
+  const origin = review.value?.modality;
   review.value = null;
   reset();
+  // O botão sumiu com a revisão: o foco volta ao campo de origem do código.
+  await nextTick();
+  (origin === 'PIX_QR_STATIC' ? imageField : codeField).value?.focus();
 }
 </script>
 

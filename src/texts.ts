@@ -77,6 +77,7 @@ export const TEXTS = {
   pixSelf: 'Não é possível fazer PIX para uma chave sua.',
   pixPayerBlocked: 'Sua conta está bloqueada: você não pode enviar PIX.',
   pixKeyInvalid: 'Confira a chave no formato do tipo escolhido.',
+  pixKeyRequired: 'Informe a chave PIX.',
   pixTypeRequired: 'Escolha o tipo de chave.',
   brCodeInvalid: 'Código PIX inválido. Confira se copiou o código inteiro.',
   brCodeUnsupported: 'Este tipo de código PIX não é aceito aqui. Use um código estático.',

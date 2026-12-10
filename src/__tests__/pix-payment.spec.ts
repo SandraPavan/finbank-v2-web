@@ -91,6 +91,67 @@ describe('fazer PIX', () => {
     expect(s.find('pix-review-section')).toBeNull();
   });
 
+  describe('erros juntos e foco no primeiro (DEV-086)', () => {
+    const TYPE = 'Escolha o tipo de chave.';
+    const KEY = 'Informe a chave PIX.';
+    const FORMAT = 'Confira a chave no formato do tipo escolhido.';
+    const AMOUNT = 'Informe um valor maior que zero, com até duas casas decimais.';
+    const focused = () => (document.activeElement as HTMLElement | null)?.dataset['testid'];
+    const errors = (s: Screen) => ['error-pix-type', 'error-pix-key', 'error-pix-amount'].map((id) => s.find(id)?.textContent ?? null);
+
+    it.each<[string, string | null, string, string, (string | null)[], string]>([
+      ['tudo em branco', null, '', '', [TYPE, KEY, AMOUNT], 'pix-type-CPF'],
+      ['só o tipo', 'CPF', '', '', [null, KEY, AMOUNT], 'field-pix-key'],
+      ['chave preenchida sem tipo: sem erro de formato', null, '123', '10,00', [TYPE, null, null], 'pix-type-CPF'],
+      ['chave só com espaços', 'CPF', '   ', '10,00', [null, KEY, null], 'field-pix-key'],
+      ['chave fora do formato e valor zero', 'CPF', '123', '0', [null, FORMAT, AMOUNT], 'field-pix-key'],
+      ['só o valor', 'CPF', '529.982.247-25', '', [null, null, AMOUNT], 'field-pix-amount'],
+    ])('%s', async (_label, type, key, amount, expected, focus) => {
+      const s = await start('/inicio/pix', routes({ [PREVIEW]: preview() }));
+      if (type !== null) {
+        s.find<HTMLInputElement>(`pix-type-${type}`)?.click();
+      }
+      await s.fill({ 'pix-key': key, 'pix-amount': amount });
+      await s.click('pix-review');
+      expect(errors(s)).toEqual(expected);
+      expect(focused()).toBe(focus);
+      expect(sent(s, PREVIEW)).toHaveLength(0);
+      await axeClean();
+    });
+
+    it('a descrição do grupo só aponta para o erro quando ele existe', async () => {
+      const s = await start('/inicio/pix', routes());
+      const group = s.find('pix-form')?.querySelector('fieldset');
+      expect(group?.hasAttribute('aria-describedby')).toBe(false);
+      await s.click('pix-review');
+      expect(group?.getAttribute('aria-describedby')).toBe('pix-type-error');
+    });
+
+    it.each<[string, string[], (string | null)[], string]>([
+      ['chave e valor', ['amount', 'key'], [null, FORMAT, AMOUNT], 'field-pix-key'],
+      ['só valor', ['amount'], [null, null, AMOUNT], 'field-pix-amount'],
+    ])('recusa da API (%s): erros nos campos e foco no primeiro', async (_label, fields, expected, focus) => {
+      const refusal: Answer = { status: 400, body: { type: 'urn:x', title: 't', status: 400, code: 'VALIDATION_FAILED', correlationId: 'corr-12345678', errors: fields.map((field) => ({ field, code: 'INVALID' })) } };
+      const s = await start('/inicio/pix', routes({ [PREVIEW]: refusal }));
+      await fillAndReview(s);
+      expect(errors(s)).toEqual(expected);
+      expect(focused()).toBe(focus);
+    });
+
+    it('Revisar e Revisar de novo levam ao título da revisão; Alterar volta ao valor', async () => {
+      const s = await start('/inicio/pix', routes({ [PREVIEW]: preview(), [CONFIRM]: confirmed({ status: 'REJECTED', rejectionReason: 'RECIPIENT_CHANGED', recipient: null }) }));
+      await fillAndReview(s);
+      expect(document.activeElement?.id).toBe('review-heading');
+      await s.click('pix-confirm');
+      await s.click('pix-review-again');
+      expect(document.activeElement?.id).toBe('review-heading');
+      await s.click('pix-change');
+      expect(s.find('pix-review-section')).toBeNull();
+      expect(focused()).toBe('field-pix-amount');
+      expect(s.find<HTMLInputElement>('field-pix-key')?.value).toBe('529.982.247-25');
+    });
+  });
+
   it.each<[string, Answer, string]>([
     ['chave não encontrada', problem(404, 'PIX_KEY_NOT_FOUND'), 'Chave não encontrada ou indisponível.'],
     ['própria chave', problem(422, 'PIX_SELF_TRANSFER_NOT_ALLOWED'), 'Não é possível fazer PIX para uma chave sua.'],

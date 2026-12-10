@@ -233,6 +233,20 @@ describe('pagar com código', () => {
     expect(s.find('pix-rejected')?.textContent).toBe(message);
   });
 
+  it('Alterar devolve o foco ao campo de origem: o texto colado ou a imagem (DEV-086)', async () => {
+    const s = await start('/inicio/pix/codigo', routes({ [INTERPRET]: interpreted() }));
+    await paste(s);
+    expect(document.activeElement?.id).toBe('code-review-heading');
+    await s.click('pix-change');
+    expect(s.find('pix-review-section')).toBeNull();
+    expect(document.activeElement).toBe(s.find('field-pix-code'));
+    readImage.mockResolvedValue(CODE);
+    await chooseImage(s);
+    expect(document.activeElement?.id).toBe('code-review-heading');
+    await s.click('pix-change');
+    expect(document.activeElement).toBe(s.find('field-pix-code-image'));
+  });
+
   it('código inválido na confirmação: texto próprio', async () => {
     const s = await start('/inicio/pix/codigo', routes({ [INTERPRET]: interpreted(), [CONFIRM]: problem(422, 'BRCODE_INVALID') }));
     await paste(s);

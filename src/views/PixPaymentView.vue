@@ -27,6 +27,8 @@ const keyError = ref<string | null>(null);
 const amountError = ref<string | null>(null);
 const keyField = ref<InstanceType<typeof TextField> | null>(null);
 const amountField = ref<InstanceType<typeof TextField> | null>(null);
+const typeGroup = ref<HTMLFieldSetElement | null>(null);
+const reviewHeading = ref<HTMLElement | null>(null);
 const resultSection = ref<InstanceType<typeof PixResultSection> | null>(null);
 
 /** Prévia aceita: a confirmação leva exatamente estes dados, inclusive a referência da chave (D8). */
@@ -67,17 +69,33 @@ onUnmounted(() => {
   alive = false;
 });
 
+/** Foco no primeiro campo com erro, na ordem da tela. */
+async function focusFirstError(): Promise<void> {
+  await nextTick();
+  if (typeError.value !== null) {
+    typeGroup.value?.querySelector('input')?.focus();
+  } else if (keyError.value !== null) {
+    keyField.value?.focus();
+  } else if (amountError.value !== null) {
+    amountField.value?.focus();
+  }
+}
+
 async function ask(): Promise<void> {
   problem.value = null;
   result.value = null;
   const type = keyType.value;
   const amount = parseAmount(amountText.value);
   typeError.value = type === null ? TEXTS.pixTypeRequired : null;
-  keyError.value = type !== null && !looksLikeKey(type, key.value) ? TEXTS.pixKeyInvalid : null;
+  if (key.value.trim() === '') {
+    keyError.value = TEXTS.pixKeyRequired;
+  } else {
+    // Sem o tipo não há formato a conferir.
+    keyError.value = type !== null && !looksLikeKey(type, key.value) ? TEXTS.pixKeyInvalid : null;
+  }
   amountError.value = amount === null ? TEXTS.amountInvalid : null;
   if (type === null || keyError.value !== null || amount === null) {
-    await nextTick();
-    (keyError.value !== null ? keyField : amountField).value?.focus();
+    await focusFirstError();
     return;
   }
   working.value = true;
@@ -86,6 +104,8 @@ async function ask(): Promise<void> {
     if (alive) {
       review.value = { ...preview, key: key.value.trim() };
       reset();
+      await nextTick();
+      reviewHeading.value?.focus();
     }
   } catch (error) {
     if (!alive) {
@@ -95,6 +115,7 @@ async function ask(): Promise<void> {
     if (fields.includes('key') || fields.includes('amount') || fields.includes('keyType')) {
       keyError.value = fields.includes('key') || fields.includes('keyType') ? TEXTS.pixKeyInvalid : null;
       amountError.value = fields.includes('amount') ? TEXTS.amountInvalid : null;
+      await focusFirstError();
       return;
     }
     problem.value = await problemHandler(error, { PIX_KEY_NOT_FOUND: TEXTS.pixKeyNotFound, PIX_SELF_TRANSFER_NOT_ALLOWED: TEXTS.pixSelf, ACCOUNT_BLOCKED: TEXTS.pixPayerBlocked });
@@ -121,9 +142,12 @@ function again(): void {
   void ask();
 }
 
-function change(): void {
+async function change(): Promise<void> {
   review.value = null;
   reset();
+  // O botão sumiu com a revisão: o foco volta ao formulário.
+  await nextTick();
+  amountField.value?.focus();
 }
 </script>
 
@@ -137,7 +161,7 @@ function change(): void {
 
   <template v-if="account !== null && !blocked && !held">
     <form data-testid="pix-form" novalidate @submit.prevent="ask">
-      <fieldset :aria-invalid="typeError ? 'true' : undefined" aria-describedby="pix-type-error">
+      <fieldset ref="typeGroup" :aria-invalid="typeError ? 'true' : undefined" :aria-describedby="typeError ? 'pix-type-error' : undefined">
         <legend>Tipo de chave</legend>
         <label v-for="type in PIX_KEY_TYPES" :key="type" class="option">
           <input v-model="keyType" type="radio" name="pix-key-type" :value="type" :data-testid="`pix-type-${type}`" />
@@ -161,7 +185,7 @@ function change(): void {
     <ProblemMessage :problem="problem" />
 
     <section v-if="review !== null" aria-labelledby="review-heading" data-testid="pix-review-section">
-      <h2 id="review-heading">Revisão</h2>
+      <h2 id="review-heading" ref="reviewHeading" tabindex="-1">Revisão</h2>
       <p>{{ TEXTS.pixReviewNotice }}</p>
       <dl class="credential-data">
         <dt>Destinatário</dt>

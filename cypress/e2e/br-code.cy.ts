@@ -63,6 +63,12 @@ describe('BR Code', () => {
     cy.get($('pix-code-read')).focus().type('{enter}');
     cy.wait('@interpret').its('request.body').should('deep.equal', { payload: CODE });
     cy.focused().should('contain.text', 'Revisão');
+    // Alterar devolve o foco ao campo de origem.
+    cy.get($('pix-change')).focus().type('{enter}');
+    cy.get($('pix-review-section')).should('not.exist');
+    cy.focused().should('have.attr', 'data-testid', 'field-pix-code').and('have.value', CODE);
+    cy.get($('pix-code-read')).focus().type('{enter}');
+    cy.focused().should('contain.text', 'Revisão');
     cy.get($('pix-recipient')).should('have.text', 'Ana Souza');
     cy.contains('NOME DO CODIGO').should('not.exist');
     cy.get($('field-pix-code-amount')).should('have.value', '150,07');
